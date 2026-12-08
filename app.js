@@ -153,7 +153,7 @@ function setupPlayer(field, label, value, names) {
  const saved = names.includes(value);
  const options = names.map(name => `<option value="${safe(name)}"${name===value?' selected':''}>${safe(name)}</option>`).join('');
  const guest = value && !saved;
- return `${caption}<select id="pick-${field}" name="pick-${field}" class="title-input" data-player-pick="${field}"><option value="">اختار اللاعب</option>${options}<option value="" data-player-guest${guest?' selected':''}>اكتب اسم جديد</option></select><div${guest?'':' hidden'}>${input}</div>`;
+ return `${caption}<select id="pick-${field}" name="pick-${field}" class="title-input" data-player-pick="${field}"><option value="" hidden></option>${options}<option value="" data-player-guest${guest?' selected':''}>اكتب اسم جديد</option></select><div${guest?'':' hidden'}>${input}</div>`;
 }
 function setup(){const team=setupFormat==='team';const a=setupPrefill||[{name:'',players:['','']},{name:'',players:['','']}];
  const names = rosterNames();
