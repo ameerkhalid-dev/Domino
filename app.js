@@ -55,6 +55,7 @@ let state=load();
 let page = 'home';
 let setupMode='single',setupFormat='solo',setupPrefill=null,setupGroupId=null;
 let modal=null, inspectGameId=null, detailId=null, focusLater=false, toastTimeout;
+const comparedPlayers = ['', ''];
 const session = () => state.sessions.find(s=>s.id===state.activeId)||null;
 const selected = () => session()?.games.find(g=>g.id===inspectGameId) || session()?.games.at(-1) || null;
 const totals = rows => rows.reduce((a,r)=>[a[0]+r.points*(r.team===0),a[1]+r.points*(r.team===1)],[0,0]);
@@ -177,8 +178,33 @@ function historyGames(s) {
 }
 function history() {const sessions=state.sessions.filter(s=>historyGames(s).length).reverse();return `${masthead('السجل')}<main class="content"><div class="page-heading"><span class="eyebrow">الكيمات والسيتات</span><h1>سجل المباريات</h1><p>شوف تفاصيل الكيمات ونتايجها</p></div>${!sessions.length?'<div class="empty">🁢<h2>ماكو مباريات بعد</h2><p>يلا افتح أول قعدة!</p></div>':`<div class="history-list">${sessions.map(s=>{const wi=winningSide(s),w=wins(s);return `<button class="history-card" data-action="open-detail" data-id="${safe(s.id)}"><span class="history-side"><strong>${safe(s.title)}</strong><small>${safe(date(s.createdAt))} · ${s.mode==='set'?'سيت كامل':'كيم واحد'}</small><small>${wi!==null?'🏆 الفائز: '+safe(label(s,wi)):s.status==='active'?'🟢 جاري اللعب':'⏹ غير مكتمل'}</small></span><span class="history-score">${w[0]}<small>:</small>${w[1]}<b>←</b></span></button>`;}).join('')}</div>`}</main>${nav()}`;}
 function detail(){const s=state.sessions.find(s=>s.id===detailId);const games=s?historyGames(s):[];if(!games.length){page='history';return history();}const w=wins(s),sw=winningSide(s);return `${masthead('تفاصيل المباراة')}<main class="content"><div class="page-heading"><span class="eyebrow">${safe(date(s.createdAt))}</span><h1>${safe(s.title)}</h1><p>${s.mode==='set'?'سيت كامل':'كيم واحد'} · الكيمات ${w[0]} — ${w[1]} ${sw!==null?'· 🏆 '+safe(label(s,sw)):''}</p></div><div class="detail-buttons"><button class="btn outline" data-action="rename" data-id="${safe(s.id)}">✎ تسمية</button><button class="btn gold" data-action="pdf" data-id="${safe(s.id)}">↗ مشاركة PDF</button><button class="btn danger-outline" data-action="delete-session" data-id="${safe(s.id)}">حذف</button></div>${games.map(g=>`<section class="detail-game"><h2>${safe(gameStage(s,s.games.indexOf(g)))}</h2>${scoreGrid(s,g,false)}${g.phrase?`<p class="detail-joke">😂 ${safe(g.phrase)}</p>`:''}</section>`).join('')}</main>${nav()}`;}
-function stats(){let played=0,sets=0,finished=0;const map=new Map();for(const s of state.sessions){let w=wins(s),wi=winningSide(s);played+=w[0]+w[1];if(s.mode==='set'&&wi!==null)sets++;if(wi!==null)finished++;for(let i=0;i<2;i++){const key=s.teams[i].players.slice().sort().join('|');if(!map.has(key))map.set(key,{key,name:label(s,i),wins:0,losses:0,sets:0});const rec=map.get(key);rec.wins+=w[i];rec.losses+=w[1-i];if(s.mode==='set'&&wi===i)rec.sets++;}}
- const sorted=[...map.values()].sort((a,b)=>b.sets-a.sets||b.wins-a.wins);return `${masthead('الإحصائيات')}<main class="content"><div class="page-heading"><span class="eyebrow">قعدة ورا قعدة</span><h1>منو ملك الدومنة؟ 👑</h1><p>الحساب على الكيمات المكتملة فقط</p></div><div class="stats-cards"><div><small>الكيمات</small><b>${played}</b></div><div><small>السيتات</small><b>${sets}</b></div><div><small>المباريات</small><b>${finished}</b></div></div><div class="section-head"><h2>ترتيب اللاعبين والفرق</h2></div>${sorted.length?sorted.map((r,i)=>`<div class="rank"><span class="rank-n">${i===0?'👑':i+1}</span><span><strong>${safe(r.name)}</strong><small>فوز كيمات ${r.wins} · خسارات ${r.losses}</small></span><b>${r.sets} سيت</b></div>`).join(''):'<div class="empty">بعد ماكو نتائج، يلا العبوا أول كيم 🁢</div>'}</main>${nav()}`;}
+function playerComparison(records) {
+ const names = [...records.keys()].sort((a,b)=>a.localeCompare(b,'ar'));
+ const pickers = comparedPlayers.map((selected, index) => {
+   const label = index===0?'اللاعب الأول':'اللاعب الثاني';
+   const options = names.filter(name=>name!==comparedPlayers[1-index]).map(name =>
+     `<option value="${safe(name)}"${name===selected?' selected':''}>${safe(name)}</option>`).join('');
+   return `<label class="name-card">${label}<select class="title-input" data-compare-player="${index}"><option value="">اختار اسم</option>${options}</select></label>`;
+ }).join('');
+ const results = comparedPlayers.every(name=>records.has(name)) ? `<div class="scorebook"><div class="totals">${comparedPlayers.map(name=>{
+   const {wins,losses} = records.get(name);
+   const total = wins+losses;
+   const rate = total ? Math.round(100*wins/total)+'٪' : '—';
+   return `<div class="total"><strong>${safe(name)}</strong><small>الكيمات ${total}</small><small>الفوز ${wins}</small><small>الخسارة ${losses}</small><small>نسبة الفوز ${rate}</small></div>`;
+ }).join('')}</div></div>` : '';
+ return `<section aria-label="مقارنة لاعبين"><div class="section-head"><h2>مقارنة لاعبين</h2></div>${names.length<2?'<p class="notice">تحتاج اسمين حتى تسوي مقارنة.</p>':`<div class="setup-grids">${pickers}</div>${results}`}</section>`;
+}
+function stats(){let played=0,sets=0,finished=0;const map=new Map();
+ const players = new Map(rosterNames().map(name=>[name,{wins:0,losses:0}]));for(const s of state.sessions){let w=wins(s),wi=winningSide(s);played+=w[0]+w[1];if(s.mode==='set'&&wi!==null)sets++;if(wi!==null)finished++;for(let i=0;i<2;i++){
+  for (const name of new Set(s.teams[i].players)) {
+    if (typeof name !== 'string' || !name) continue;
+    if (!players.has(name)) players.set(name,{wins:0,losses:0});
+    const player = players.get(name);
+    player.wins += w[i];
+    player.losses += w[1-i];
+  }
+  const key=s.teams[i].players.slice().sort().join('|');if(!map.has(key))map.set(key,{key,name:label(s,i),wins:0,losses:0,sets:0});const rec=map.get(key);rec.wins+=w[i];rec.losses+=w[1-i];if(s.mode==='set'&&wi===i)rec.sets++;}}
+ const sorted=[...map.values()].sort((a,b)=>b.sets-a.sets||b.wins-a.wins);return `${masthead('الإحصائيات')}<main class="content"><div class="page-heading"><span class="eyebrow">قعدة ورا قعدة</span><h1>منو ملك الدومنة؟ 👑</h1><p>الحساب على الكيمات المكتملة فقط</p></div><div class="stats-cards"><div><small>الكيمات</small><b>${played}</b></div><div><small>السيتات</small><b>${sets}</b></div><div><small>المباريات</small><b>${finished}</b></div></div>${playerComparison(players)}<div class="section-head"><h2>ترتيب اللاعبين والفرق</h2></div>${sorted.length?sorted.map((r,i)=>`<div class="rank"><span class="rank-n">${i===0?'👑':i+1}</span><span><strong>${safe(r.name)}</strong><small>فوز كيمات ${r.wins} · خسارات ${r.losses}</small></span><b>${r.sets} سيت</b></div>`).join(''):'<div class="empty">بعد ماكو نتائج، يلا العبوا أول كيم 🁢</div>'}</main>${nav()}`;}
 function rosterNames() {
  return Array.isArray(state.roster)
    ? [...new Set(state.roster.filter(name => typeof name === 'string').map(name => name.trim()).filter(name => name && name.length <= 26))]
@@ -320,6 +346,12 @@ document.addEventListener('click',e=>{const btn=e.target.closest('[data-action]'
 document.addEventListener('submit',form);
 document.addEventListener('change', e => {
  const picker = e.target;
+ const comparisonIndex = picker?.dataset?.comparePlayer;
+ if (comparisonIndex === '0' || comparisonIndex === '1') {
+   comparedPlayers[Number(comparisonIndex)] = picker.value;
+   render();
+   return;
+ }
  const field = picker?.dataset?.playerPick;
  if (!field) return;
  const input = picker.form?.elements.namedItem(field);
