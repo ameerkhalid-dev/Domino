@@ -3,6 +3,17 @@
 'use strict';
 const KEY = 'domna.v3';
 const WIN = 151;
+const SCORE_CONFIRM_THRESHOLD = 50;
+const APP_VERSION = 'V1.2';
+const SCORE_JOKES = [
+  'تره هذا حساب البوالة لو حساب الكهوة؟ 😂',
+  'البول شاف الرقم وگال خل أرجع للصندوق! 🁢',
+  'هاي النقاط لو عدد البوالة بكل المحل؟ 😅',
+  'حتى دفتر الدومنة گال عدّها مرة ثانية! 😂',
+  'شكلكم حاسبين نقاط القعدة الجاية هم وياها! 😄',
+  'البوالة طلبت إعادة فرز قبل لا توافق! 🁢',
+];
+let lastScoreJoke = -1;
 const $ = (sel, root=document) => root.querySelector(sel);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,9);
 const now = () => new Date().toISOString();
@@ -97,6 +108,21 @@ function changeScore(id,n,del=false) {
  else {const val=point(n);if(val===null)return notify('اكتب رقم صحيح بين 0 و9999');if(val===0)g.rows=g.rows.filter(x=>x.id!==id);else r.points=val;}
  endRecalc(s,g);modal=null;save();
 }
+function submitScore(raw) {
+  const entry = modal;
+  const value = point(raw);
+  if (value >= SCORE_CONFIRM_THRESHOLD) {
+    const count = SCORE_JOKES.length - (lastScoreJoke >= 0 ? 1 : 0);
+    let index = Math.floor(Math.random() * count);
+    if (lastScoreJoke >= 0 && index >= lastScoreJoke) index++;
+    lastScoreJoke = index;
+    modal = {type:'confirm-score', entry:{...entry, input:raw}, value, joke:SCORE_JOKES[index]};
+    render();
+    return;
+  }
+  if (entry.type === 'score') saveScore(entry.side, raw);
+  else changeScore(entry.row, raw);
+}
 function nextGame() {
  const s=session();if(!s||s.mode==='single'||winningSide(s)!==null||gameWinner(current(s).rows)===null)return;
  makeNewGame(s);inspectGameId=null;save();
@@ -118,7 +144,7 @@ function masthead(sub='') {return `<header class="mast"><button type="button" cl
 function nav() {return `<nav class="dock" aria-label="التنقل"><button data-action="nav" data-page="home" class="${page==='home'?'active':''}"><b>${icon('home')}</b><span>الرئيسية</span></button><button data-action="nav" data-page="board" class="${page==='board'?'active':''}" ${!session()?'disabled':''}><b>🁢</b><span>الكيم</span></button><button data-action="nav" data-page="history" class="${page==='history'?'active':''}"><b>${icon('history')}</b><span>السجل</span></button><button data-action="nav" data-page="stats" class="${page==='stats'?'active':''}"><b>${icon('stats')}</b><span>الإحصائيات</span></button></nav>`;}
 function home() {const s=session(),unfinished=s&&s.status==='active';const hero=`<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="small-dot"></span> دفتر الدومنة العراقي</div><h1>يلا <span>دومنة!</span></h1><p>إنتو العبوا، والحساب علينا.<br>ولا نقطة تضيع... ولا خسارة تنستر 😏</p></div><div class="hero-art"><div class="art-glow"></div><div class="tile1">${domTile(5,3)}</div><div class="tile2">${domTile(6,4)}</div></div></section>`;
  return `${masthead()}<main class="content">${hero}${unfinished?`<button class="resume-card" data-action="nav" data-page="board"><span class="resume-ic">↩</span><span><strong>كمّل القعدة</strong><small>${safe(label(s,0))} ضد ${safe(label(s,1))} · ${safe(stage(s))}</small></span><span class="chevron">←</span></button>`:s?`<button class="resume-card" data-action="nav" data-page="board"><span class="resume-ic">🏆</span><span><strong>آخر نتيجة</strong><small>${safe(s.title)}</small></span><span class="chevron">←</span></button>`:''}
- <div class="section-head"><h2>شنو تلعبون اليوم؟</h2><p>اختاروا نوع القعدة</p></div><div class="choices"><button class="choice choice-single" data-action="start" data-mode="single"><span class="choice-icon">🁢</span><span><strong>كيم واحد</strong><small>الكيم ينتهي أول ما واحد يطلع 151</small></span><span class="choice-arrow">↖</span></button><button class="choice choice-set" data-action="start" data-mode="set"><span class="choice-icon">🏆</span><span><strong>سيت كامل</strong><small>كيمين، والمكالب إذا صار التعادل</small></span><span class="choice-arrow">↖</span></button></div><div class="small-highlight">✦ على نفس التلفون · بدون إنترنت بعد التثبيت · تسجيل تلقائي</div><div class="small-highlight" dir="ltr">V1.1</div></main>${nav()}`;
+ <div class="section-head"><h2>شنو تلعبون اليوم؟</h2><p>اختاروا نوع القعدة</p></div><div class="choices"><button class="choice choice-single" data-action="start" data-mode="single"><span class="choice-icon">🁢</span><span><strong>كيم واحد</strong><small>الكيم ينتهي أول ما واحد يطلع 151</small></span><span class="choice-arrow">↖</span></button><button class="choice choice-set" data-action="start" data-mode="set"><span class="choice-icon">🏆</span><span><strong>سيت كامل</strong><small>كيمين، والمكالب إذا صار التعادل</small></span><span class="choice-arrow">↖</span></button></div><div class="small-highlight">✦ على نفس التلفون · بدون إنترنت بعد التثبيت · تسجيل تلقائي</div><div class="small-highlight" dir="ltr">${APP_VERSION}</div></main>${nav()}`;
 }
 function setup(){const team=setupFormat==='team';const a=setupPrefill||[{name:'',players:['','']},{name:'',players:['','']}];return `${masthead(setupMode==='single'?'كيم واحد':'سيت كامل')}<main class="content"><div class="page-heading"><span class="eyebrow">الخطوة 01 / 02</span><h1>منو يلعب؟</h1><p>الأسماء راح تظهر فوك جدول النقاط</p></div><div class="format-switch"><button class="${!team?'sel':''}" data-action="format" data-format="solo">👤 لاعب ضد لاعب</button><button class="${team?'sel':''}" data-action="format" data-format="team">👥 فريق ضد فريق</button></div><form id="setup-form" data-form="setup" autocomplete="off" novalidate><div class="setup-grids">${[0,1].map((i)=>`<fieldset class="name-card"><legend>الفريق ${i===0?'الأول':'الثاني'}</legend>${team?`<label>اسم الفريق (اختياري)<input name="team${i}" maxlength="35" placeholder="مثلاً النسور" value="${safe(a[i]?.name||'')}"></label>`:''}<label>اللاعب ${i===0?'الأول':'المقابل'}<input name="p${i}a" required maxlength="26" placeholder="اسم اللاعب" value="${safe(a[i]?.players?.[0]||'')}"></label>${team?`<label>اللاعب الثاني<input name="p${i}b" required maxlength="26" placeholder="اسم اللاعب الثاني" value="${safe(a[i]?.players?.[1]||'')}"></label>`:''}</fieldset>`).join('')}</div><button type="button" data-action="begin-play" class="btn primary giant">ابدأ اللعب <span>←</span></button><p id="setup-error" role="alert" class="setup-error" hidden></p></form></main>${nav()}`;}
 function rowsHtml(g,interactive){let html='';if(!g.rows.length)return `<div class="no-scores">${domTile(0,0)}<p>الدفتر بعده نظيف...<br>دوس على اسم الفريق وسجّل أول نقطة.</p></div>`;for(const [index,r] of g.rows.entries()){html+=`<div class="score-row"><button class="score-cell ${r.team===0?'has-score':''}" data-action="edit" data-row="${safe(r.id)}" ${!interactive||r.team!==0?'disabled':''} aria-label="${r.team===0?'تعديل '+r.points:'صفر'}"><span>${r.team===0?r.points:0}</span>${interactive&&r.team===0?'<em>✎</em>':''}</button><button class="score-cell ${r.team===1?'has-score':''}" data-action="edit" data-row="${safe(r.id)}" ${!interactive||r.team!==1?'disabled':''} aria-label="${r.team===1?'تعديل '+r.points:'صفر'}"><span>${r.team===1?r.points:0}</span>${interactive&&r.team===1?'<em>✎</em>':''}</button></div>`;}return html;}
@@ -135,10 +161,11 @@ function history() {const sessions=[...state.sessions].reverse();return `${masth
 function detail(){const s=state.sessions.find(s=>s.id===detailId);if(!s){page='history';return history();}const w=wins(s),sw=winningSide(s);return `${masthead('تفاصيل المباراة')}<main class="content"><div class="page-heading"><span class="eyebrow">${safe(date(s.createdAt))}</span><h1>${safe(s.title)}</h1><p>${s.mode==='set'?'سيت كامل':'كيم واحد'} · الكيمات ${w[0]} — ${w[1]} ${sw!==null?'· 🏆 '+safe(label(s,sw)):''}</p></div><div class="detail-buttons"><button class="btn outline" data-action="rename" data-id="${safe(s.id)}">✎ تسمية</button><button class="btn gold" data-action="pdf" data-id="${safe(s.id)}">↗ مشاركة PDF</button><button class="btn danger-outline" data-action="delete-session" data-id="${safe(s.id)}">حذف</button></div>${s.games.map((g,i)=>`<section class="detail-game"><h2>${safe(gameStage(s,i))} ${g.status==='abandoned'?'(ملغى)':''}</h2>${scoreGrid(s,g,false)}${g.phrase&&g.status!=='abandoned'?`<p class="detail-joke">😂 ${safe(g.phrase)}</p>`:''}</section>`).join('')}</main>${nav()}`;}
 function stats(){let played=0,sets=0,finished=0;const map=new Map();for(const s of state.sessions){let w=wins(s),wi=winningSide(s);played+=w[0]+w[1];if(s.mode==='set'&&wi!==null)sets++;if(wi!==null)finished++;for(let i=0;i<2;i++){const key=s.teams[i].players.slice().sort().join('|');if(!map.has(key))map.set(key,{key,name:label(s,i),wins:0,losses:0,sets:0});const rec=map.get(key);rec.wins+=w[i];rec.losses+=w[1-i];if(s.mode==='set'&&wi===i)rec.sets++;}}
  const sorted=[...map.values()].sort((a,b)=>b.sets-a.sets||b.wins-a.wins);return `${masthead('الإحصائيات')}<main class="content"><div class="page-heading"><span class="eyebrow">قعدة ورا قعدة</span><h1>منو ملك الدومنة؟ 👑</h1><p>الحساب على الكيمات المكتملة فقط</p></div><div class="stats-cards"><div><small>الكيمات</small><b>${played}</b></div><div><small>السيتات</small><b>${sets}</b></div><div><small>المباريات</small><b>${finished}</b></div></div><div class="section-head"><h2>ترتيب اللاعبين والفرق</h2></div>${sorted.length?sorted.map((r,i)=>`<div class="rank"><span class="rank-n">${i===0?'👑':i+1}</span><span><strong>${safe(r.name)}</strong><small>فوز كيمات ${r.wins} · خسارات ${r.losses}</small></span><b>${r.sets} سيت</b></div>`).join(''):'<div class="empty">بعد ماكو نتائج، يلا العبوا أول كيم 🁢</div>'}</main>${nav()}`;}
-function settings(){return `${masthead('الإعدادات')}<main class="content"><div class="page-heading"><span class="eyebrow">على كيفك</span><h1>الإعدادات</h1><p>كل شيء محفوظ على تلفونك، بدون حساب</p></div><div class="setting-card"><div><strong>المظهر</strong><small>غيّر بين الليلي والنهاري</small></div><button class="switch-theme" data-action="theme">${state.theme==='dark'?'🌙 الوضع الليلي':'☀️ الوضع النهاري'}</button></div><div class="setting-card"><div><strong>نسخة احتياطية</strong><small>احفظ كل النقاط والسيتات بملف واحد</small></div><button class="btn outline" data-action="backup">تنزيل النسخة ↓</button></div><label class="upload-setting">↥ استرجاع نسخة احتياطية <input id="import-file" type="file" accept="application/json,.json" hidden></label><div class="offline-card"><span>📱</span><div><strong>نزّل «دومنة» على الشاشة الرئيسية</strong><p><b>الآيفون:</b> افتح الرابط بمتصفح Safari، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».<br><b>الأندرويد:</b> افتح الرابط بمتصفح Chrome، ومن القائمة اختر «تثبيت التطبيق».</p><p>بعد تثبيت التطبيق وفتح ملفاته أول مرة، يشتغل بدون إنترنت. احفظ نسخة احتياطية بين فترة وفترة؛ حذف بيانات المتصفح يمسح السجل.</p></div></div><button class="btn danger-outline full" data-action="delete-all">حذف جميع السجلات</button><p class="version">دومنة 🁢 · نسخة 1.0 · بلا أصوات وبلا حسابات</p></main>${nav()}`;}
+function settings(){return `${masthead('الإعدادات')}<main class="content"><div class="page-heading"><span class="eyebrow">على كيفك</span><h1>الإعدادات</h1><p>كل شيء محفوظ على تلفونك، بدون حساب</p></div><div class="setting-card"><div><strong>المظهر</strong><small>غيّر بين الليلي والنهاري</small></div><button class="switch-theme" data-action="theme">${state.theme==='dark'?'🌙 الوضع الليلي':'☀️ الوضع النهاري'}</button></div><div class="setting-card"><div><strong>نسخة احتياطية</strong><small>احفظ كل النقاط والسيتات بملف واحد</small></div><button class="btn outline" data-action="backup">تنزيل النسخة ↓</button></div><label class="upload-setting">↥ استرجاع نسخة احتياطية <input id="import-file" type="file" accept="application/json,.json" hidden></label><div class="offline-card"><span>📱</span><div><strong>نزّل «دومنة» على الشاشة الرئيسية</strong><p><b>الآيفون:</b> افتح الرابط بمتصفح Safari، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».<br><b>الأندرويد:</b> افتح الرابط بمتصفح Chrome، ومن القائمة اختر «تثبيت التطبيق».</p><p>بعد تثبيت التطبيق وفتح ملفاته أول مرة، يشتغل بدون إنترنت. احفظ نسخة احتياطية بين فترة وفترة؛ حذف بيانات المتصفح يمسح السجل.</p></div></div><button class="btn danger-outline full" data-action="delete-all">حذف جميع السجلات</button><p class="version">دومنة 🁢 · <bdi>${APP_VERSION}</bdi> · بلا أصوات وبلا حسابات</p></main>${nav()}`;}
 function overlay(){if(!modal)return '';let content='';const title=t=>`<div class="modal-title">${t}</div>`;
- if(modal.type==='score'){const s=session(),i=modal.side;content=title('سجّل النقاط')+`<p class="modal-sub">${safe(label(s,i))}</p><form data-form="score"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="4" placeholder="0" aria-label="النقاط" class="points-input" required><button class="btn gold full" type="button" data-action="score-save">تم ✓</button></form><button class="btn text" data-action="close-modal">رجوع</button>`;}
- else if(modal.type==='edit'){content=title('تعديل الرقم')+`<p class="modal-sub">تكدر تعدله أو تحذفه إذا صار خطأ</p><form data-form="edit"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" value="${modal.value}" class="points-input" required><button class="btn gold full" type="submit">حفظ التعديل</button></form><button class="btn danger-outline full" data-action="ask-row-delete">حذف الرقم</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
+ if(modal.type==='score'){const s=session(),i=modal.side;content=title('سجّل النقاط')+`<p class="modal-sub">${safe(label(s,i))}</p><form data-form="score"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="4" value="${safe(modal.input ?? '')}" placeholder="0" aria-label="النقاط" class="points-input" required><button class="btn gold full" type="button" data-action="score-save">تم ✓</button></form><button class="btn text" data-action="close-modal">رجوع</button>`;}
+ else if(modal.type==='edit'){content=title('تعديل الرقم')+`<p class="modal-sub">تكدر تعدله أو تحذفه إذا صار خطأ</p><form data-form="edit"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" value="${safe(modal.input ?? modal.value)}" class="points-input" required><button class="btn gold full" type="submit">حفظ التعديل</button></form><button class="btn danger-outline full" data-action="ask-row-delete">حذف الرقم</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
+ else if(modal.type==='confirm-score'){content=title('متأكد من النقاط؟')+`<p class="modal-sub">راح تسجّل <strong>${modal.value}</strong> نقطة. ${safe(modal.joke)}</p><button class="btn gold full" data-action="confirm-score">إي، سجّلها</button><button class="btn text" data-action="revise-score">رجّعني أعدّل الرقم</button>`;}
  else if(modal.type==='delete-row'){content=title('تحذف الرقم؟')+`<p class="modal-sub">راح تنعاد حسبة المجموع مباشرة</p><button class="btn danger full" data-action="do-row-delete">نعم، احذف</button><button class="btn text" data-action="back-edit">لا، رجوع</button>`;}
  else if(modal.type==='exit'){content=title('خلص الكيم؟')+`<p class="modal-sub">شنو تريد تسوي بالنقاط اللي سجلتوها؟</p><button class="btn danger-outline full" data-action="abandon">إنهاء الكيم بدون فائز</button><button class="btn secondary full" data-action="pause">⏸ إيقاف مؤقت</button><button class="btn text" data-action="close-modal">رجوع للعب</button>`;}
  else if(modal.type==='new-options'){content=title('قعدة جديدة 🎮')+`<p class="modal-sub">تبقون نفس اللاعبين لو تبدلوهم؟</p><button class="btn gold full" data-action="new-keep" data-mode="${modal.mode}">👥 نفس اللاعبين</button><button class="btn secondary full" data-action="new-change" data-mode="${modal.mode}">🔄 تغيير اللاعبين</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
@@ -159,7 +186,21 @@ function act(action,d){let s=session(),g=s&&current(s);
  case 'format':setupFormat=d.format;setupPrefill=null;render();break;
  case 'begin-play':beginPlay();break;
  case 'score-open':if(!g||g.status!=='playing'||gameWinner(g.rows)!==null||selected().id!==g.id)return;modal={type:'score',side:Number(d.side)};focusLater=true;render();break;
- case 'score-save':if(modal?.type==='score'){const input=$('#modal-input');if(input){try{saveScore(modal.side,input.value);}catch(err){console.error('Score submission failed:',err);notify('صار خلل بتسجيل النقاط: '+(err?.message||'حاول مرة ثانية'));}}else notify('ما گدرت أقرأ النقاط، حاول مرة ثانية');}break;
+ case 'score-save':if(modal?.type==='score'){const input=$('#modal-input');if(input){try{submitScore(input.value);}catch(err){console.error('Score submission failed:',err);notify('صار خلل بتسجيل النقاط: '+(err?.message||'حاول مرة ثانية'));}}else notify('ما گدرت أقرأ النقاط، حاول مرة ثانية');}break;
+ case 'confirm-score': {
+   if (modal?.type !== 'confirm-score') break;
+   const {entry, value} = modal;
+   if (entry.type === 'score') saveScore(entry.side, value);
+   else changeScore(entry.row, value);
+   break;
+ }
+ case 'revise-score':
+   if (modal?.type === 'confirm-score') {
+     modal = modal.entry;
+     focusLater = true;
+     render();
+   }
+   break;
  case 'show-game':inspectGameId=d.id;render();break;
  case 'edit':if(!s||!g||selected().id!==g.id)return;{let r=g.rows.find(x=>x.id===d.row);if(r&&['playing','won'].includes(g.status)){modal={type:'edit',row:r.id,value:r.points};focusLater=true;render();}}break;
  case 'close-modal':modal=null;render();break;
@@ -217,8 +258,9 @@ function form(e){
  e.preventDefault();
  if(f.dataset.form==='setup'){beginPlay();return;}
  const m=modal;
- if(f.dataset.form==='score'&&m?.type==='score')saveScore(m.side,$('#modal-input').value);
- else if(f.dataset.form==='edit'&&m?.type==='edit')changeScore(m.row,$('#modal-input').value);
+ if ((f.dataset.form==='score' && m?.type==='score') || (f.dataset.form==='edit' && m?.type==='edit')) {
+   submitScore($('#modal-input').value);
+ }
  else if(f.dataset.form==='rename'&&m?.type==='rename'){
    const s=state.sessions.find(x=>x.id===m.id),val=$('#modal-input').value.trim();
    if(s&&val){s.title=val;modal=null;save();}
