@@ -143,6 +143,14 @@ function submitScore(raw) {
   if (entry.type === 'score') saveScore(entry.side, raw);
   else changeScore(entry.row, raw);
 }
+function convertToSet() {
+ const s=session();
+ if(!s||s.mode!=='single'||s.status!=='complete'||winningSide(s)===null)return;
+ s.mode='set';
+ s.status='active';
+ s.endedAt=null;
+ nextGame();
+}
 function nextGame() {
  const s=session();if(!s||s.mode==='single'||winningSide(s)!==null||gameWinner(current(s).rows)===null)return;
  makeNewGame(s);inspectGameId=null;save();
@@ -186,7 +194,7 @@ function scoreGrid(s,g,interactive,showRemaining=false){const tot=totals(g.rows)
  };
  return `<div class="scorebook"><div class="score-head"><button data-action="score-open" data-side="0" class="team-head" ${!interactive||wi!==null?'disabled':''} title="اضغط لتسجيل النقاط"><span class="team-over">الجهة الأولى ${wi===0?' · 🏆':''}</span><b>${safe(label(s,0))}</b>${s.teams[0].name?`<small>${safe(s.teams[0].name)}</small>`:''}${interactive&&wi===null?'<span class="head-hint">⊕ اضغط وسجّل</span>':''}</button><button data-action="score-open" data-side="1" class="team-head" ${!interactive||wi!==null?'disabled':''} title="اضغط لتسجيل النقاط"><span class="team-over">الجهة الثانية ${wi===1?' · 🏆':''}</span><b>${safe(label(s,1))}</b>${s.teams[1].name?`<small>${safe(s.teams[1].name)}</small>`:''}${interactive&&wi===null?'<span class="head-hint">⊕ اضغط وسجّل</span>':''}</button></div><div class="score-grid">${rowsHtml(g,interactive)}</div><div class="totals"><div class="total ${wi===0?'winner-total':''}"><small>المجموع</small><b>${tot[0]}</b>${remaining(tot[0])}</div><div class="total ${wi===1?'winner-total':''}"><small>المجموع</small><b>${tot[1]}</b>${remaining(tot[1])}</div></div></div>`;
 }
-function winPanel(s,g,wi){const w=wins(s),sw=winningSide(s),next=stage(s);return `<div class="win-panel"><div class="trophy">🏆</div><h2>طَلَع!</h2><p class="win-name">${safe(label(s,wi))}</p><div class="loser"><span>الخسران: <b>${safe(label(s,1-wi))}</b></span><p>${safe(g.phrase||'')}</p></div>${sw!==null?`<div class="set-summary">${s.mode==='set'?`السيت خلص · <b>${w[0]} — ${w[1]}</b>`:'الكيم خلص'} 🎉</div><div class="action-stack"><button class="btn gold" data-action="new-options" data-mode="set">🏆 سيت جديد</button><button class="btn outline" data-action="new-options" data-mode="single">🁢 كيم واحد</button><button class="btn outline" data-action="pdf" data-id="${safe(s.id)}">↗ مشاركة النتيجة PDF</button></div>`:`<button class="btn gold" data-action="next">ابدأ ${safe(next)} ←</button>`}</div>`;}
+function winPanel(s,g,wi){const w=wins(s),sw=winningSide(s),next=stage(s);return `<div class="win-panel"><div class="trophy">🏆</div><h2>طَلَع!</h2><p class="win-name">${safe(label(s,wi))}</p><div class="loser"><span>الخسران: <b>${safe(label(s,1-wi))}</b></span><p>${safe(g.phrase||'')}</p></div>${sw!==null?`<div class="set-summary">${s.mode==='set'?`السيت خلص · <b>${w[0]} — ${w[1]}</b>`:'الكيم خلص'} 🎉</div><div class="action-stack">${s.mode==='single'?'<button class="btn outline" data-action="convert-to-set">سوّيها سيت</button>':''}<button class="btn gold" data-action="new-options" data-mode="set">🏆 سيت جديد</button><button class="btn outline" data-action="new-options" data-mode="single">🁢 كيم واحد</button><button class="btn outline" data-action="pdf" data-id="${safe(s.id)}">↗ مشاركة النتيجة PDF</button></div>`:`<button class="btn gold" data-action="next">ابدأ ${safe(next)} ←</button>`}</div>`;}
 function board() {const s=session();if(!s)return home();const g=selected(),last=current(s),inCurrent=g.id===last.id,wi=g.status==='abandoned'?null:gameWinner(g.rows),w=wins(s),ss=seatSets(s),editable=inCurrent && (g.status==='playing'||g.status==='won');return `${masthead(s.mode==='set'?'سيت كامل':'كيم واحد')}<main class="content board-content"><div class="board-top"><div><span class="eyebrow">${s.mode==='set'?'السباق إلى كيمين':'السباق إلى 151'}</span><h1>${safe(gameStage(s,s.games.indexOf(g)))}</h1></div><div class="badge-wins"><small>الكيمات</small><b>${w[0]} <span>:</span> ${w[1]}</b>${ss[0]+ss[1]>0?`<small class="session-score">السيتات ${ss[0]} : ${ss[1]}</small>`:''}</div></div><div class="tabs" role="tablist">${s.games.map((gg,i)=>`<button role="tab" aria-selected="${g.id===gg.id}" class="${g.id===gg.id?'on':''} ${gg.status==='abandoned'?'struck':''}" data-action="show-game" data-id="${safe(gg.id)}">${safe(gameStage(s,i))}${gg.status==='abandoned'?' (ملغى)':''}</button>`).join('')}</div>${g.status==='abandoned'?'<div class="notice paused">هذا الكيم انتهى بدون فائز، ونقاطه محفوظة.</div>':''}${g.status==='paused'?'<div class="notice paused">⏸ الكيم موقوف مؤقتاً · النقاط محفوظة</div>':''}${scoreGrid(s,g,editable,inCurrent && wi===null && g.status!=='abandoned')}${inCurrent&&wi!==null?winPanel(s,g,wi):''}
  ${inCurrent&&g.status==='paused'?`<button class="btn gold full" data-action="resume">↩ استئناف الكيم</button>`:''}${inCurrent&&g.status==='abandoned'&&s.mode==='set'?`<div class="action-stack"><button class="btn gold" data-action="restart">↺ ابدأ ${safe(stage(s))} من جديد</button><button class="btn outline" data-action="finish-set">إنهاء السيت غير مكتمل</button></div>`:''}
  ${inCurrent&&g.status==='playing'&&wi===null?`<div class="board-actions"><button class="btn secondary" data-action="exit-options">⏹ خلص الكيم</button><span>من توصلون 151 أو أكثر، يطلع الفائز</span></div>`:''}
@@ -311,6 +319,7 @@ function act(action,d){let s=session(),g=s&&current(s);
  case 'ask-row-delete':modal={type:'delete-row',row:modal.row,value:modal.value};render();break;
  case 'back-edit':modal={type:'edit',row:modal.row,value:modal.value};focusLater=true;render();break;
  case 'do-row-delete':changeScore(modal.row,0,true);break;
+ case 'convert-to-set':convertToSet();break;
  case 'next':nextGame();break;
  case 'exit-options':modal={type:'exit'};render();break;
  case 'abandon':abandonGame();break;
