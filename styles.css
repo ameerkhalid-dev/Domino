@@ -14,3 +14,6 @@
 @media(max-width:355px){.choice{padding:15px 10px}.choice small{font-size:.63rem}.hero-copy{max-width:78%}.hero-art{opacity:.58}.format-switch button{font-size:.7rem}.brand{font-size:1.3rem}.mast-sub{font-size:.68rem}.team-head b{font-size:.81rem}.detail-buttons .btn{font-size:.72rem;padding:7px}.dock button{min-width:50px}}
 
 .setup-error:not([hidden]){display:block;margin:12px 0 0;color:#ffce8b;font-weight:800;text-align:center;padding:12px;border:1px solid #b66f3d;border-radius:12px;background:#6d311f40}
+
+/* Keep the app header below the iPhone status bar in standalone mode. */
+#app{padding-top:env(safe-area-inset-top, 0px)}
