@@ -66,7 +66,8 @@ let cloudApi=null,cloudLoading=null,cloudUser=null,cloudVerified=false,cloudBusy
 let cloudTimer,cloudAgain=false,cloudStatus='',cloudConflicts=false,cloudGeneration=0;
 let page = 'home';
 let setupMode='single',setupFormat='solo',setupPrefill=null,setupGroupId=null;
-let modal=null, inspectGameId=null, detailId=null, focusLater=false, toastTimeout;
+let modal=!cloudUid&&navigator.onLine?{type:'cloud-welcome'}:null;
+let inspectGameId=null, detailId=null, focusLater=false, toastTimeout;
 const comparedPlayers = ['', ''];
 const session = () => state.sessions.find(s=>s.id===state.activeId)||null;
 const selected = () => session()?.games.find(g=>g.id===inspectGameId) || session()?.games.at(-1) || null;
@@ -246,8 +247,8 @@ function rosterSection() {
    <button class="btn gold" type="submit">ضيف اللاعب</button>
  </form>${list}</section>`;
 }
-function cloudSettings(){
- const title='<strong>الحساب والمزامنة</strong>';
+function cloudSettings(welcome=false){
+ const title=welcome?'':'<strong>الحساب والمزامنة</strong>';
  const status=cloudStatus?`<p class="notice" role="status">${safe(cloudStatus)}</p>`:'';
  if(cloudUid){
    const verify=cloudVerified?'':`<button class="btn outline" data-action="cloud-check">تأكد من تفعيل البريد</button><button class="btn text" data-action="cloud-resend">أرسل رسالة التأكيد من جديد</button>`;
@@ -256,11 +257,14 @@ function cloudSettings(){
  }
  const guest=deviceState();
  const hasData=guest.sessions.length||guest.roster?.length||guest.theme==='light';
- return `<form class="setting-card" data-form="cloud-auth"><div>${title}<small>احفظ كيماتك وإعداداتك بحسابك.</small></div><label>البريد الإلكتروني<input id="cloud-email" class="title-input" type="email" name="email" dir="ltr" autocomplete="email" required></label><label>كلمة المرور<input class="title-input" type="password" name="password" dir="ltr" autocomplete="current-password" minlength="6" required></label>${hasData?'<label><input type="checkbox" name="merge" checked> زامن بيانات هالتلفون ويا حسابي</label>':''}<button class="btn gold" type="submit" value="login">ادخل بحسابك</button><button class="btn outline" type="submit" value="signup">سوّي حساب</button><button class="btn text" type="button" data-action="cloud-reset">نسيت كلمة المرور</button>${status}</form>`;
+ return `<form class="setting-card" data-form="cloud-auth">${welcome?'':`<div>${title}<small>احفظ كيماتك وإعداداتك بحسابك.</small></div>`}<label>البريد الإلكتروني<input id="cloud-email" class="title-input" type="email" name="email" dir="ltr" autocomplete="email" required></label><label>كلمة المرور<input class="title-input" type="password" name="password" dir="ltr" autocomplete="current-password" minlength="6" required></label>${hasData?'<label><input type="checkbox" name="merge" checked> زامن بيانات هالتلفون ويا حسابي</label>':''}<button class="btn gold" type="submit" value="login">ادخل بحسابك</button><button class="btn outline" type="submit" value="signup">سوّي حساب</button><button class="btn text" type="button" data-action="cloud-reset">نسيت كلمة المرور</button>${status}</form>`;
 }
 function settings(){return `${masthead('الإعدادات')}<main class="content"><div class="page-heading"><span class="eyebrow">على كيفك</span><h1>الإعدادات</h1><p>تگدر تلعب بدون حساب، أو تسجّل حتى تزامن بياناتك.</p></div><section id="cloud-settings">${cloudSettings()}</section><div class="setting-card"><div><strong>المظهر</strong><small>غيّر بين الليلي والنهاري</small></div><button class="switch-theme" data-action="theme">${state.theme==='dark'?'🌙 الوضع الليلي':'☀️ الوضع النهاري'}</button></div><div class="setting-card"><div><strong>نسخة احتياطية</strong><small>احفظ كل النقاط والسيتات بملف واحد</small></div><button class="btn outline" data-action="backup">تنزيل النسخة ↓</button></div><label class="upload-setting">↥ استرجاع نسخة احتياطية <input id="import-file" type="file" accept="application/json,.json" hidden></label><div class="offline-card"><span>📱</span><div><strong>نزّل «دومنة» على الشاشة الرئيسية</strong><p><b>الآيفون:</b> افتح الرابط بمتصفح Safari، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».<br><b>الأندرويد:</b> افتح الرابط بمتصفح Chrome، ومن القائمة اختر «تثبيت التطبيق».</p><p>بعد تثبيت التطبيق وفتح ملفاته أول مرة، يشتغل بدون إنترنت. احفظ نسخة احتياطية بين فترة وفترة؛ حذف بيانات المتصفح يمسح السجل.</p></div></div><button class="btn danger-outline full" data-action="delete-all">حذف جميع السجلات</button><p class="version">دومنة 🁢 · <bdi>${APP_VERSION}</bdi></p></main>${nav()}`;}
 function overlay(){if(!modal)return '';let content='';const title=t=>`<div class="modal-title">${t}</div>`;
- if(modal.type==='score'){const s=session(),i=modal.side;content=title('سجّل النقاط')+`<p class="modal-sub">${safe(label(s,i))}</p><form data-form="score"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="4" value="${safe(modal.input ?? '')}" placeholder="0" aria-label="النقاط" class="points-input" required><button class="btn gold full" type="button" data-action="score-save">تم ✓</button></form><button class="btn text" data-action="close-modal">رجوع</button>`;}
+ if(modal.type==='cloud-welcome'){
+   content=title('ادخل على دومنة')+`<p class="modal-sub">سجّل حتى ترجع كيماتك وإعداداتك من أي تلفون.</p><div id="cloud-welcome-entry">${cloudSettings(true)}</div><button class="btn secondary full" type="button" data-action="close-modal">كمّل بدون حساب</button>`;
+ }
+ else if(modal.type==='score'){const s=session(),i=modal.side;content=title('سجّل النقاط')+`<p class="modal-sub">${safe(label(s,i))}</p><form data-form="score"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="4" value="${safe(modal.input ?? '')}" placeholder="0" aria-label="النقاط" class="points-input" required><button class="btn gold full" type="button" data-action="score-save">تم ✓</button></form><button class="btn text" data-action="close-modal">رجوع</button>`;}
  else if(modal.type==='edit'){content=title('تعديل الرقم')+`<p class="modal-sub">تكدر تعدله أو تحذفه إذا صار خطأ</p><form data-form="edit"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" value="${safe(modal.input ?? modal.value)}" class="points-input" required><button class="btn gold full" type="submit">حفظ التعديل</button></form><button class="btn danger-outline full" data-action="ask-row-delete">حذف الرقم</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
  else if(modal.type==='confirm-score'){content=title('متأكد من النقاط؟')+`<p class="modal-sub">راح تسجّل <strong>${modal.value}</strong> نقطة. ${safe(modal.joke)}</p><button class="btn gold full" data-action="confirm-score">إي، سجّلها</button><button class="btn text" data-action="revise-score">رجّعني أعدّل الرقم</button>`;}
  else if(modal.type==='delete-row'){content=title('تحذف الرقم؟')+`<p class="modal-sub">راح تنعاد حسبة المجموع مباشرة</p><button class="btn danger full" data-action="do-row-delete">نعم، احذف</button><button class="btn text" data-action="back-edit">لا، رجوع</button>`;}
@@ -272,7 +276,7 @@ function overlay(){if(!modal)return '';let content='';const title=t=>`<div class
  else if(modal.type==='import'){content=title('استيراد النسخة الاحتياطية')+`<p class="modal-sub">راح يستبدل كل بيانات الجهاز الحالية بمحتوى الملف. تأكد عندك نسخة احتياطية.</p><button class="btn gold full" data-action="confirm-import">نعم، استورد</button><button class="btn text" data-action="close-modal">إلغاء</button>`;}
  return `<div class="overlay" id="modal-overlay"><div class="modal" role="dialog" aria-modal="true" aria-label="إجراء">${content}</div></div>`;
 }
-function render(){document.documentElement.dataset.theme=state.theme;document.documentElement.setAttribute('dir','rtl');$('#app').innerHTML= page==='home'?home():page==='setup'?setup():page==='board'?board():page==='history'?history():page==='detail'?detail():page==='stats'?stats():settings();$('#overlay-root').innerHTML=overlay();if(modal&&focusLater){focusLater=false;requestAnimationFrame(()=>$('#modal-input')?.focus());}}
+function render(){document.documentElement.dataset.theme=state.theme;document.documentElement.setAttribute('dir','rtl');$('#app').innerHTML= page==='home'?home():page==='setup'?setup():page==='board'?board():page==='history'?history():page==='detail'?detail():page==='stats'?stats():settings();$('#overlay-root').innerHTML=overlay();$('#app').inert=modal?.type==='cloud-welcome';if(modal&&focusLater){focusLater=false;requestAnimationFrame(()=>$('#modal-input')?.focus());}}
 function downloadBlob(blob,name){const link=document.createElement('a'),url=URL.createObjectURL(blob);link.href=url;link.download=name;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
 function importData(data){if(!data||data.version!==3||!Array.isArray(data.sessions)||data.sessions.length>3000||!data.sessions.every(s=>validSession(s)&&s.teams.every(t=>Array.isArray(t.players)&&t.players.length>0)&&s.games.every(g=>g.rows.every(r=>[0,1].includes(r.team)&&Number.isInteger(r.points)&&r.points>0&&r.points<=9999))))throw Error('ملف مو صالح');
  state={...empty(),...data,sessions:data.sessions,theme:data.theme==='light'?'light':'dark'};if(!state.sessions.some(s=>s.id===state.activeId))state.activeId=state.sessions.at(-1)?.id||null;page=state.activeId?'board':'home';modal=null;inspectGameId=null;save();notify('تم استرجاع المباريات بنجاح ✅');}
@@ -400,6 +404,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&modal?.type==='score
 function repaintCloud(){
  const section=$('#cloud-settings');
  if(section) section.innerHTML=cloudSettings();
+ const welcome=$('#cloud-welcome-entry');
+ if(welcome) welcome.innerHTML=cloudSettings(true);
 }
 function setCloudStatus(message){
  cloudStatus=message;
@@ -519,6 +525,7 @@ function cloudError(error){
  }
 }
 async function cloudLogin(form,signup){
+ const fromWelcome=modal?.type==='cloud-welcome';
  const email=form.elements.namedItem('email').value.trim();
  const password=form.elements.namedItem('password').value;
  const merge=!!form.elements.namedItem('merge')?.checked;
@@ -527,6 +534,11 @@ async function cloudLogin(form,signup){
    const api=await connectCloud();
    const credential=await (signup?api.signup(email,password):api.login(email,password));
    if(cloudUid!==credential.user.uid) switchCloudAccount(credential.user);
+   if(fromWelcome&&(signup||!credential.user.emailVerified)){
+     page='settings';
+     modal=null;
+     render();
+   }
    if(merge){
      cloudLocal={...cloudLocal,merge:true};
      cacheSafeSave();
