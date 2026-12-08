@@ -42,7 +42,7 @@ const JOKES = [
 '{L}، لا تفكرون هواية، النتيجة واضحة 😂', 'يا {L}، لو تنطوكم البول ذهب هم ما تفوزون!',
 '{L}، تم تحويلكم رسمياً لقسم المبتدئين!', 'يا {L}، الجايات أكثر... خسارات طبعاً!'
 ];
-const empty = () => ({version:3,theme:'dark', sessions:[],activeId:null,lastJoke:-1});
+const empty = () => ({version:3,theme:'dark', sessions:[],roster:[],activeId:null,lastJoke:-1});
 const validSession = s => !!s && typeof s.id==='string' && ['single','set'].includes(s.mode) && ['solo','team'].includes(s.format) && Array.isArray(s.teams) && s.teams.length===2 && Array.isArray(s.games) && s.games.every(g=>Array.isArray(g.rows));
 function load() {
   try {
@@ -147,21 +147,12 @@ function home() {const s=session(),unfinished=s&&s.status==='active';const hero=
  <div class="section-head"><h2>شنو تلعبون اليوم؟</h2><p>اختاروا نوع القعدة</p></div><div class="choices"><button class="choice choice-single" data-action="start" data-mode="single"><span class="choice-icon">🁢</span><span><strong>كيم واحد</strong><small>الكيم ينتهي أول ما واحد يطلع 151</small></span><span class="choice-arrow">↖</span></button><button class="choice choice-set" data-action="start" data-mode="set"><span class="choice-icon">🏆</span><span><strong>سيت كامل</strong><small>كيمين، والمكالب إذا صار التعادل</small></span><span class="choice-arrow">↖</span></button></div><div class="small-highlight" dir="ltr">${APP_VERSION}</div></main>${nav()}`;
 }
 function setupPlayer(field, label, value, options) {
- const picker = options ? `<select class="title-input" data-player-pick="${field}" aria-label="اختار اسم ${label} من السجل"><option value="">اختار من الأسماء المحفوظة</option>${options}</select>` : '';
+ const picker = options ? `<select class="title-input" data-player-pick="${field}" aria-label="اختار اسم ${label} من اللاعبين الثابتين"><option value="">اختار من اللاعبين الثابتين</option>${options}</select>` : '';
  return `<label>${label}<input name="${field}" required maxlength="26" placeholder="اكتب اسم اللاعب" value="${safe(value)}"></label>${picker}`;
 }
 function setup(){const team=setupFormat==='team';const a=setupPrefill||[{name:'',players:['','']},{name:'',players:['','']}];
- const names = new Set();
- for (const match of [...state.sessions].reverse()) {
-   for (const side of match.teams) {
-     for (const player of side?.players ?? []) {
-       const name = typeof player === 'string' ? player.trim() : '';
-       if (name && name.length <= 26) names.add(name);
-     }
-   }
- }
- const options = [...names].map(name => `<option value="${safe(name)}">${safe(name)}</option>`).join('');
- return `${masthead(setupMode==='single'?'كيم واحد':'سيت كامل')}<main class="content"><div class="page-heading"><span class="eyebrow">الخطوة 01 / 02</span><h1>منو يلعب؟</h1><p>الأسماء راح تظهر فوك جدول النقاط</p></div><div class="format-switch"><button class="${!team?'sel':''}" data-action="format" data-format="solo">👤 لاعب ضد لاعب</button><button class="${team?'sel':''}" data-action="format" data-format="team">👥 فريق ضد فريق</button></div><form id="setup-form" data-form="setup" autocomplete="off" novalidate><div class="setup-grids">${[0,1].map((i)=>`<fieldset class="name-card"><legend>الفريق ${i===0?'الأول':'الثاني'}</legend>${team?`<label>اسم الفريق (اختياري)<input name="team${i}" maxlength="35" placeholder="مثلاً النسور" value="${safe(a[i]?.name||'')}"></label>`:''}${setupPlayer(`p${i}a`,i===0?'اللاعب الأول':'اللاعب المقابل',a[i]?.players?.[0]||'',options)}${team?setupPlayer(`p${i}b`,'اللاعب الثاني',a[i]?.players?.[1]||'',options):''}</fieldset>`).join('')}</div><button type="button" data-action="begin-play" class="btn primary giant">ابدأ اللعب <span>←</span></button><p id="setup-error" role="alert" class="setup-error" hidden></p></form></main>${nav()}`;}
+ const options = rosterNames().map(name => `<option value="${safe(name)}">${safe(name)}</option>`).join('');
+ return `${masthead(setupMode==='single'?'كيم واحد':'سيت كامل')}<main class="content"><div class="page-heading"><span class="eyebrow">الخطوة 01 / 02</span><h1>منو يلعب؟</h1><p>الأسماء راح تظهر فوك جدول النقاط</p></div><div class="format-switch"><button class="${!team?'sel':''}" data-action="format" data-format="solo">👤 لاعب ضد لاعب</button><button class="${team?'sel':''}" data-action="format" data-format="team">👥 فريق ضد فريق</button></div><form id="setup-form" data-form="setup" autocomplete="off" novalidate>${options?'':'<p class="notice">تكدر تضيف أسماءكم لقائمة اللاعبين الثابتين من الإعدادات.</p>'}<div class="setup-grids">${[0,1].map((i)=>`<fieldset class="name-card"><legend>الفريق ${i===0?'الأول':'الثاني'}</legend>${team?`<label>اسم الفريق (اختياري)<input name="team${i}" maxlength="35" placeholder="مثلاً النسور" value="${safe(a[i]?.name||'')}"></label>`:''}${setupPlayer(`p${i}a`,i===0?'اللاعب الأول':'اللاعب المقابل',a[i]?.players?.[0]||'',options)}${team?setupPlayer(`p${i}b`,'اللاعب الثاني',a[i]?.players?.[1]||'',options):''}</fieldset>`).join('')}</div><button type="button" data-action="begin-play" class="btn primary giant">ابدأ اللعب <span>←</span></button><p id="setup-error" role="alert" class="setup-error" hidden></p></form></main>${nav()}`;}
 function rowsHtml(g,interactive){let html='';if(!g.rows.length)return `<div class="no-scores">${domTile(0,0)}<p>الدفتر بعده نظيف...<br>دوس على اسم الفريق وسجّل أول نقطة.</p></div>`;for(const [index,r] of g.rows.entries()){html+=`<div class="score-row"><button class="score-cell ${r.team===0?'has-score':''}" data-action="edit" data-row="${safe(r.id)}" ${!interactive||r.team!==0?'disabled':''} aria-label="${r.team===0?'تعديل '+r.points:'صفر'}"><span>${r.team===0?r.points:0}</span>${interactive&&r.team===0?'<em>✎</em>':''}</button><button class="score-cell ${r.team===1?'has-score':''}" data-action="edit" data-row="${safe(r.id)}" ${!interactive||r.team!==1?'disabled':''} aria-label="${r.team===1?'تعديل '+r.points:'صفر'}"><span>${r.team===1?r.points:0}</span>${interactive&&r.team===1?'<em>✎</em>':''}</button></div>`;}return html;}
 function scoreGrid(s,g,interactive,showRemaining=false){const tot=totals(g.rows),wi=g.status==='abandoned'?null:gameWinner(g.rows);
  const remaining = score => {
@@ -180,7 +171,30 @@ function history() {const sessions=[...state.sessions].reverse();return `${masth
 function detail(){const s=state.sessions.find(s=>s.id===detailId);if(!s){page='history';return history();}const w=wins(s),sw=winningSide(s);return `${masthead('تفاصيل المباراة')}<main class="content"><div class="page-heading"><span class="eyebrow">${safe(date(s.createdAt))}</span><h1>${safe(s.title)}</h1><p>${s.mode==='set'?'سيت كامل':'كيم واحد'} · الكيمات ${w[0]} — ${w[1]} ${sw!==null?'· 🏆 '+safe(label(s,sw)):''}</p></div><div class="detail-buttons"><button class="btn outline" data-action="rename" data-id="${safe(s.id)}">✎ تسمية</button><button class="btn gold" data-action="pdf" data-id="${safe(s.id)}">↗ مشاركة PDF</button><button class="btn danger-outline" data-action="delete-session" data-id="${safe(s.id)}">حذف</button></div>${s.games.map((g,i)=>`<section class="detail-game"><h2>${safe(gameStage(s,i))} ${g.status==='abandoned'?'(ملغى)':''}</h2>${scoreGrid(s,g,false)}${g.phrase&&g.status!=='abandoned'?`<p class="detail-joke">😂 ${safe(g.phrase)}</p>`:''}</section>`).join('')}</main>${nav()}`;}
 function stats(){let played=0,sets=0,finished=0;const map=new Map();for(const s of state.sessions){let w=wins(s),wi=winningSide(s);played+=w[0]+w[1];if(s.mode==='set'&&wi!==null)sets++;if(wi!==null)finished++;for(let i=0;i<2;i++){const key=s.teams[i].players.slice().sort().join('|');if(!map.has(key))map.set(key,{key,name:label(s,i),wins:0,losses:0,sets:0});const rec=map.get(key);rec.wins+=w[i];rec.losses+=w[1-i];if(s.mode==='set'&&wi===i)rec.sets++;}}
  const sorted=[...map.values()].sort((a,b)=>b.sets-a.sets||b.wins-a.wins);return `${masthead('الإحصائيات')}<main class="content"><div class="page-heading"><span class="eyebrow">قعدة ورا قعدة</span><h1>منو ملك الدومنة؟ 👑</h1><p>الحساب على الكيمات المكتملة فقط</p></div><div class="stats-cards"><div><small>الكيمات</small><b>${played}</b></div><div><small>السيتات</small><b>${sets}</b></div><div><small>المباريات</small><b>${finished}</b></div></div><div class="section-head"><h2>ترتيب اللاعبين والفرق</h2></div>${sorted.length?sorted.map((r,i)=>`<div class="rank"><span class="rank-n">${i===0?'👑':i+1}</span><span><strong>${safe(r.name)}</strong><small>فوز كيمات ${r.wins} · خسارات ${r.losses}</small></span><b>${r.sets} سيت</b></div>`).join(''):'<div class="empty">بعد ماكو نتائج، يلا العبوا أول كيم 🁢</div>'}</main>${nav()}`;}
-function settings(){return `${masthead('الإعدادات')}<main class="content"><div class="page-heading"><span class="eyebrow">على كيفك</span><h1>الإعدادات</h1><p>كل شيء محفوظ على تلفونك، بدون حساب</p></div><div class="setting-card"><div><strong>المظهر</strong><small>غيّر بين الليلي والنهاري</small></div><button class="switch-theme" data-action="theme">${state.theme==='dark'?'🌙 الوضع الليلي':'☀️ الوضع النهاري'}</button></div><div class="setting-card"><div><strong>نسخة احتياطية</strong><small>احفظ كل النقاط والسيتات بملف واحد</small></div><button class="btn outline" data-action="backup">تنزيل النسخة ↓</button></div><label class="upload-setting">↥ استرجاع نسخة احتياطية <input id="import-file" type="file" accept="application/json,.json" hidden></label><div class="offline-card"><span>📱</span><div><strong>نزّل «دومنة» على الشاشة الرئيسية</strong><p><b>الآيفون:</b> افتح الرابط بمتصفح Safari، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».<br><b>الأندرويد:</b> افتح الرابط بمتصفح Chrome، ومن القائمة اختر «تثبيت التطبيق».</p><p>بعد تثبيت التطبيق وفتح ملفاته أول مرة، يشتغل بدون إنترنت. احفظ نسخة احتياطية بين فترة وفترة؛ حذف بيانات المتصفح يمسح السجل.</p></div></div><button class="btn danger-outline full" data-action="delete-all">حذف جميع السجلات</button><p class="version">دومنة 🁢 · <bdi>${APP_VERSION}</bdi> · بلا أصوات وبلا حسابات</p></main>${nav()}`;}
+function rosterNames() {
+ return Array.isArray(state.roster)
+   ? [...new Set(state.roster.filter(name => typeof name === 'string').map(name => name.trim()).filter(name => name && name.length <= 26))]
+   : [];
+}
+function addRosterPlayer(raw) {
+ const name = raw.trim();
+ if (!name || name.length > 26) return notify('اكتب اسم اللاعب بحدود 26 حرف');
+ const names = rosterNames();
+ if (names.includes(name)) return notify('هالاسم موجود بالقائمة');
+ state.roster = [...names, name];
+ save();
+ notify('انضاف اللاعب للقائمة');
+}
+function rosterSettings() {
+ const names = rosterNames();
+ const list = names.map((name, index) => `<div class="setting-card"><strong>${safe(name)}</strong><button type="button" class="btn danger-outline" data-action="remove-roster-player" data-index="${index}" aria-label="شيل ${safe(name)} من قائمة اللاعبين">شيل الاسم</button></div>`).join('');
+ return `<section aria-label="اللاعبين الثابتين"><div class="section-head"><h2>اللاعبين الثابتين</h2></div>
+ <form class="setting-card" data-form="roster-add">
+   <label>اسم اللاعب<input class="title-input" name="player" maxlength="26" required></label>
+   <button class="btn gold" type="submit">ضيف اللاعب</button>
+ </form>${list}</section>`;
+}
+function settings(){return `${masthead('الإعدادات')}<main class="content"><div class="page-heading"><span class="eyebrow">على كيفك</span><h1>الإعدادات</h1><p>كل شيء محفوظ على تلفونك، بدون حساب</p></div><div class="setting-card"><div><strong>المظهر</strong><small>غيّر بين الليلي والنهاري</small></div><button class="switch-theme" data-action="theme">${state.theme==='dark'?'🌙 الوضع الليلي':'☀️ الوضع النهاري'}</button></div><div class="setting-card"><div><strong>نسخة احتياطية</strong><small>احفظ كل النقاط والسيتات بملف واحد</small></div><button class="btn outline" data-action="backup">تنزيل النسخة ↓</button></div><label class="upload-setting">↥ استرجاع نسخة احتياطية <input id="import-file" type="file" accept="application/json,.json" hidden></label><div class="offline-card"><span>📱</span><div><strong>نزّل «دومنة» على الشاشة الرئيسية</strong><p><b>الآيفون:</b> افتح الرابط بمتصفح Safari، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».<br><b>الأندرويد:</b> افتح الرابط بمتصفح Chrome، ومن القائمة اختر «تثبيت التطبيق».</p><p>بعد تثبيت التطبيق وفتح ملفاته أول مرة، يشتغل بدون إنترنت. احفظ نسخة احتياطية بين فترة وفترة؛ حذف بيانات المتصفح يمسح السجل.</p></div></div>${rosterSettings()}<button class="btn danger-outline full" data-action="delete-all">حذف جميع السجلات</button><p class="version">دومنة 🁢 · <bdi>${APP_VERSION}</bdi> · بلا أصوات وبلا حسابات</p></main>${nav()}`;}
 function overlay(){if(!modal)return '';let content='';const title=t=>`<div class="modal-title">${t}</div>`;
  if(modal.type==='score'){const s=session(),i=modal.side;content=title('سجّل النقاط')+`<p class="modal-sub">${safe(label(s,i))}</p><form data-form="score"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="4" value="${safe(modal.input ?? '')}" placeholder="0" aria-label="النقاط" class="points-input" required><button class="btn gold full" type="button" data-action="score-save">تم ✓</button></form><button class="btn text" data-action="close-modal">رجوع</button>`;}
  else if(modal.type==='edit'){content=title('تعديل الرقم')+`<p class="modal-sub">تكدر تعدله أو تحذفه إذا صار خطأ</p><form data-form="edit"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" value="${safe(modal.input ?? modal.value)}" class="points-input" required><button class="btn gold full" type="submit">حفظ التعديل</button></form><button class="btn danger-outline full" data-action="ask-row-delete">حذف الرقم</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
@@ -240,8 +254,12 @@ function act(action,d){let s=session(),g=s&&current(s);
  case 'open-detail':detailId=d.id;page='detail';render();break;
  case 'rename':{const target=state.sessions.find(x=>x.id===d.id);if(target){modal={type:'rename',id:d.id,value:target.title};focusLater=true;render();}}break;
  case 'delete-session':modal={type:'delete-session',id:d.id};render();break;
+ case 'remove-roster-player':
+   state.roster = rosterNames().filter((_, index) => index !== Number(d.index));
+   save();
+   break;
  case 'delete-all':modal={type:'delete-all'};render();break;
- case 'confirm-delete':if(modal.type==='delete-all'){state=empty();state.theme=document.documentElement.dataset.theme;page='home';}else {state.sessions=state.sessions.filter(x=>x.id!==modal.id);if(state.activeId===modal.id)state.activeId=state.sessions.at(-1)?.id||null;page='history';}modal=null;save();break;
+ case 'confirm-delete':if(modal.type==='delete-all'){state={...empty(),roster:rosterNames()};state.theme=document.documentElement.dataset.theme;page='home';}else {state.sessions=state.sessions.filter(x=>x.id!==modal.id);if(state.activeId===modal.id)state.activeId=state.sessions.at(-1)?.id||null;page='history';}modal=null;save();break;
  case 'theme':state.theme=state.theme==='dark'?'light':'dark';save();break;
  case 'backup':downloadBlob(new Blob([JSON.stringify({app:'دومنة',exportedAt:now(),data:state},null,2)],{type:'application/json;charset=utf-8'}),'domna-backup-'+new Date().toISOString().slice(0,10)+'.json');notify('تم تنزيل النسخة الاحتياطية');break;
  case 'confirm-import':try{importData(modal.data);}catch{notify('النسخة الاحتياطية غير صالحة');modal=null;render();}break;
@@ -276,6 +294,7 @@ function form(e){
  const f=e.target.closest('form[data-form]');if(!f)return;
  e.preventDefault();
  if(f.dataset.form==='setup'){beginPlay();return;}
+ if(f.dataset.form==='roster-add'){addRosterPlayer(f.elements.namedItem('player').value);return;}
  const m=modal;
  if ((f.dataset.form==='score' && m?.type==='score') || (f.dataset.form==='edit' && m?.type==='edit')) {
    submitScore($('#modal-input').value);
