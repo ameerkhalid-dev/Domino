@@ -17,3 +17,6 @@
 
 /* Keep the app header below the iPhone status bar in standalone mode. */
 #app{padding-top:env(safe-area-inset-top, 0px)}
+
+section[aria-label="مقارنة لاعبين"] > .scorebook{margin-block-start:16px}
+section[aria-label="مقارنة لاعبين"] .total{min-width:0;overflow-wrap:anywhere}
