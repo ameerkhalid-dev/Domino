@@ -1,0 +1,35 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Each signed-in owner has private settings and game revisions.
+    function isOwner(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && request.auth.token.email_verified == true;
+    }
+    function isValidRecord() {
+      let record = request.resource.data;
+      return record.keys().hasOnly(['revision', 'payload', 'updatedAt'])
+        && record.keys().hasAll(['revision', 'payload', 'updatedAt'])
+        && record.revision is int && record.revision > 0
+        && record.payload is string && record.payload.size() > 0
+        && record.payload.size() <= 900000 && record.updatedAt == request.time;
+    }
+    function canCreate(uid) {
+      return isOwner(uid) && isValidRecord() && request.resource.data.revision == 1;
+    }
+    function canUpdate(uid) {
+      return isOwner(uid) && isValidRecord()
+        && request.resource.data.revision == resource.data.revision + 1;
+    }
+    match /dominoAccounts/{uid}/settings/preferences {
+      allow get: if isOwner(uid);
+      allow create: if canCreate(uid) && request.resource.data.payload != 'null';
+      allow update: if canUpdate(uid) && request.resource.data.payload != 'null';
+    }
+    match /dominoAccounts/{uid}/games/{gameId} {
+      allow get, list: if isOwner(uid);
+      allow create: if canCreate(uid);
+      allow update: if canUpdate(uid);
+    }
+  }
+}

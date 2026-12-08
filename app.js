@@ -4,7 +4,7 @@
 const KEY = 'domna.v3';
 const WIN = 151;
 const SCORE_CONFIRM_THRESHOLD = 50;
-const APP_VERSION = 'V1.2';
+const APP_VERSION = 'V1.3';
 const SCORE_JOKES = [
   'تره هذا حساب البوالة لو حساب الكهوة؟ 😂',
   'البول شاف الرقم وگال خل أرجع للصندوق! 🁢',
@@ -44,14 +44,26 @@ const JOKES = [
 ];
 const empty = () => ({version:3,theme:'dark', sessions:[],roster:[],activeId:null,lastJoke:-1});
 const validSession = s => !!s && typeof s.id==='string' && ['single','set'].includes(s.mode) && ['solo','team'].includes(s.format) && Array.isArray(s.teams) && s.teams.length===2 && Array.isArray(s.games) && s.games.every(g=>Array.isArray(g.rows));
-function load() {
-  try {
-    const obj=JSON.parse(localStorage.getItem(KEY)||'null');
-    if(obj?.version===3 && Array.isArray(obj.sessions) && obj.sessions.every(validSession)) return obj;
-  } catch {}
-  return empty();
+const CLOUD_ACCOUNT = KEY+'.account';
+const CLOUD_LOGOUT = KEY+'.logout';
+function stored(key) {
+ try {return JSON.parse(localStorage.getItem(key)||'null');} catch {return null;}
 }
-let state=load();
+function validState(obj) {
+ return obj?.version===3 && Array.isArray(obj.sessions) && obj.sessions.every(validSession);
+}
+function deviceState() {
+ const obj=stored(KEY);
+ return validState(obj)?obj:empty();
+}
+const accountKey = uid => KEY+'.cloud.'+uid;
+const rememberedAccount = stored(CLOUD_ACCOUNT);
+let cloudUid = typeof rememberedAccount?.uid==='string'?rememberedAccount.uid:null;
+let cloudEmail = cloudUid?rememberedAccount.email||'':'';
+let cloudLocal = cloudUid?stored(accountKey(cloudUid)):null;
+let state = validState(cloudLocal?.state)?cloudLocal.state:cloudUid?empty():deviceState();
+let cloudApi=null,cloudLoading=null,cloudUser=null,cloudVerified=false,cloudBusy=false;
+let cloudTimer,cloudAgain=false,cloudStatus='',cloudConflicts=false,cloudGeneration=0;
 let page = 'home';
 let setupMode='single',setupFormat='solo',setupPrefill=null,setupGroupId=null;
 let modal=null, inspectGameId=null, detailId=null, focusLater=false, toastTimeout;
@@ -69,10 +81,16 @@ function seatSets(s) {const counts=[0,0];for(const x of state.sessions){if(x.gro
 const teamName = (s,i) => s.teams[i].name || s.teams[i].players.join(' و ');
 const label = (s,i) => s.teams[i].players.join(' و ');
 const cacheSafeSave = () => {
-  try {localStorage.setItem(KEY,JSON.stringify(state));return true;}
+  try {
+    if (cloudUid) {
+      cloudLocal={...cloudLocal,state};
+      localStorage.setItem(accountKey(cloudUid),JSON.stringify(cloudLocal));
+    } else localStorage.setItem(KEY,JSON.stringify(state));
+    return true;
+  }
   catch { alert('تنبيه: مساحة حفظ المتصفح ممتلئة أو الحفظ ممنوع. صدّر نسخة احتياطية قبل إغلاق التطبيق.'); return false; }
 };
-const save = () => {cacheSafeSave();render();};
+const save = () => {if(cacheSafeSave())queueCloudSync();render();};
 function notify(t) {const el=$('#toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>el.classList.remove('show'),2800);}
 function choosePhrase(s,wi) {
   let j=Math.floor(Math.random()*(JOKES.length-(state.lastJoke>=0?1:0)));if(state.lastJoke>=0&&j>=state.lastJoke)j++;
@@ -228,7 +246,19 @@ function rosterSection() {
    <button class="btn gold" type="submit">ضيف اللاعب</button>
  </form>${list}</section>`;
 }
-function settings(){return `${masthead('الإعدادات')}<main class="content"><div class="page-heading"><span class="eyebrow">على كيفك</span><h1>الإعدادات</h1><p>كل شيء محفوظ على تلفونك، بدون حساب</p></div><div class="setting-card"><div><strong>المظهر</strong><small>غيّر بين الليلي والنهاري</small></div><button class="switch-theme" data-action="theme">${state.theme==='dark'?'🌙 الوضع الليلي':'☀️ الوضع النهاري'}</button></div><div class="setting-card"><div><strong>نسخة احتياطية</strong><small>احفظ كل النقاط والسيتات بملف واحد</small></div><button class="btn outline" data-action="backup">تنزيل النسخة ↓</button></div><label class="upload-setting">↥ استرجاع نسخة احتياطية <input id="import-file" type="file" accept="application/json,.json" hidden></label><div class="offline-card"><span>📱</span><div><strong>نزّل «دومنة» على الشاشة الرئيسية</strong><p><b>الآيفون:</b> افتح الرابط بمتصفح Safari، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».<br><b>الأندرويد:</b> افتح الرابط بمتصفح Chrome، ومن القائمة اختر «تثبيت التطبيق».</p><p>بعد تثبيت التطبيق وفتح ملفاته أول مرة، يشتغل بدون إنترنت. احفظ نسخة احتياطية بين فترة وفترة؛ حذف بيانات المتصفح يمسح السجل.</p></div></div><button class="btn danger-outline full" data-action="delete-all">حذف جميع السجلات</button><p class="version">دومنة 🁢 · <bdi>${APP_VERSION}</bdi> · بلا أصوات وبلا حسابات</p></main>${nav()}`;}
+function cloudSettings(){
+ const title='<strong>الحساب والمزامنة</strong>';
+ const status=cloudStatus?`<p class="notice" role="status">${safe(cloudStatus)}</p>`:'';
+ if(cloudUid){
+   const verify=cloudVerified?'':`<button class="btn outline" data-action="cloud-check">تأكد من تفعيل البريد</button><button class="btn text" data-action="cloud-resend">أرسل رسالة التأكيد من جديد</button>`;
+   const conflict=cloudConflicts?`<p class="notice">بعض البيانات تغيّرت بجهازين. اختار النسخة اللي تعتمدها للتغييرات المتعارضة.</p><button class="btn outline" data-action="cloud-device">اعتمد نسخة هالجهاز</button><button class="btn outline" data-action="cloud-remote">اعتمد نسخة السحابة</button>`:'';
+   return `<div class="setting-card"><div>${title}<small dir="ltr">${safe(cloudEmail)}</small></div><button class="btn secondary" data-action="cloud-logout">تسجيل خروج</button>${verify}${cloudVerified&&!cloudConflicts?`<button class="btn outline" data-action="cloud-sync">زامن هسه</button>`:''}${conflict}${status}</div>`;
+ }
+ const guest=deviceState();
+ const hasData=guest.sessions.length||guest.roster?.length||guest.theme==='light';
+ return `<form class="setting-card" data-form="cloud-auth"><div>${title}<small>احفظ كيماتك وإعداداتك بحسابك.</small></div><label>البريد الإلكتروني<input id="cloud-email" class="title-input" type="email" name="email" dir="ltr" autocomplete="email" required></label><label>كلمة المرور<input class="title-input" type="password" name="password" dir="ltr" autocomplete="current-password" minlength="6" required></label>${hasData?'<label><input type="checkbox" name="merge" checked> زامن بيانات هالتلفون ويا حسابي</label>':''}<button class="btn gold" type="submit" value="login">ادخل بحسابك</button><button class="btn outline" type="submit" value="signup">سوّي حساب</button><button class="btn text" type="button" data-action="cloud-reset">نسيت كلمة المرور</button>${status}</form>`;
+}
+function settings(){return `${masthead('الإعدادات')}<main class="content"><div class="page-heading"><span class="eyebrow">على كيفك</span><h1>الإعدادات</h1><p>تگدر تلعب بدون حساب، أو تسجّل حتى تزامن بياناتك.</p></div><section id="cloud-settings">${cloudSettings()}</section><div class="setting-card"><div><strong>المظهر</strong><small>غيّر بين الليلي والنهاري</small></div><button class="switch-theme" data-action="theme">${state.theme==='dark'?'🌙 الوضع الليلي':'☀️ الوضع النهاري'}</button></div><div class="setting-card"><div><strong>نسخة احتياطية</strong><small>احفظ كل النقاط والسيتات بملف واحد</small></div><button class="btn outline" data-action="backup">تنزيل النسخة ↓</button></div><label class="upload-setting">↥ استرجاع نسخة احتياطية <input id="import-file" type="file" accept="application/json,.json" hidden></label><div class="offline-card"><span>📱</span><div><strong>نزّل «دومنة» على الشاشة الرئيسية</strong><p><b>الآيفون:</b> افتح الرابط بمتصفح Safari، اضغط مشاركة ثم «إضافة إلى الشاشة الرئيسية».<br><b>الأندرويد:</b> افتح الرابط بمتصفح Chrome، ومن القائمة اختر «تثبيت التطبيق».</p><p>بعد تثبيت التطبيق وفتح ملفاته أول مرة، يشتغل بدون إنترنت. احفظ نسخة احتياطية بين فترة وفترة؛ حذف بيانات المتصفح يمسح السجل.</p></div></div><button class="btn danger-outline full" data-action="delete-all">حذف جميع السجلات</button><p class="version">دومنة 🁢 · <bdi>${APP_VERSION}</bdi> · بلا أصوات وبلا حسابات</p></main>${nav()}`;}
 function overlay(){if(!modal)return '';let content='';const title=t=>`<div class="modal-title">${t}</div>`;
  if(modal.type==='score'){const s=session(),i=modal.side;content=title('سجّل النقاط')+`<p class="modal-sub">${safe(label(s,i))}</p><form data-form="score"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" maxlength="4" value="${safe(modal.input ?? '')}" placeholder="0" aria-label="النقاط" class="points-input" required><button class="btn gold full" type="button" data-action="score-save">تم ✓</button></form><button class="btn text" data-action="close-modal">رجوع</button>`;}
  else if(modal.type==='edit'){content=title('تعديل الرقم')+`<p class="modal-sub">تكدر تعدله أو تحذفه إذا صار خطأ</p><form data-form="edit"><input id="modal-input" type="text" inputmode="numeric" enterkeyhint="done" maxlength="4" value="${safe(modal.input ?? modal.value)}" class="points-input" required><button class="btn gold full" type="submit">حفظ التعديل</button></form><button class="btn danger-outline full" data-action="ask-row-delete">حذف الرقم</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
@@ -248,6 +278,9 @@ function importData(data){if(!data||data.version!==3||!Array.isArray(data.sessio
  state={...empty(),...data,sessions:data.sessions,theme:data.theme==='light'?'light':'dark'};if(!state.sessions.some(s=>s.id===state.activeId))state.activeId=state.sessions.at(-1)?.id||null;page=state.activeId?'board':'home';modal=null;inspectGameId=null;save();notify('تم استرجاع المباريات بنجاح ✅');}
 function act(action,d){let s=session(),g=s&&current(s);
  switch(action){
+ case 'cloud-check': case 'cloud-resend': case 'cloud-reset': case 'cloud-logout':
+ case 'cloud-sync': case 'cloud-device': case 'cloud-remote':
+   cloudAction(action);break;
  case 'nav':if(d.page==='board'&&!s)return;page=d.page;modal=null;inspectGameId=null;render();break;
  case 'start':newFlow(d.mode);break;
  case 'format':setupFormat=d.format;setupPrefill=null;render();break;
@@ -332,6 +365,7 @@ function form(e){
  const f=e.target.closest('form[data-form]');if(!f)return;
  e.preventDefault();
  if(f.dataset.form==='setup'){beginPlay();return;}
+ if(f.dataset.form==='cloud-auth'){cloudLogin(f,e.submitter?.value==='signup');return;}
  if(f.dataset.form==='roster-add'){addRosterPlayer(f.elements.namedItem('player').value);return;}
  const m=modal;
  if ((f.dataset.form==='score' && m?.type==='score') || (f.dataset.form==='edit' && m?.type==='edit')) {
@@ -363,7 +397,193 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('change',async e=>{if(e.target?.id!=='import-file')return;const file=e.target.files?.[0];if(!file)return;if(file.size>12*1024*1024)return notify('الملف كبير جداً');try{const raw=JSON.parse(await file.text()),data=raw?.data||raw;modal={type:'import',data};render();}catch{notify('ما گدرت أقرأ الملف');}});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&modal?.type==='score'&&e.target?.id==='modal-input'){e.preventDefault();act('score-save',{});return;}if(e.key==='Escape'&&modal){modal=null;render();}});
-// Note: stored state is intentionally local to each phone; no requests to a server.
+function repaintCloud(){
+ const section=$('#cloud-settings');
+ if(section) section.innerHTML=cloudSettings();
+}
+function setCloudStatus(message){
+ cloudStatus=message;
+ repaintCloud();
+}
+function switchCloudAccount(user){
+ const uid=user?.uid||null;
+ const changed=uid!==cloudUid;
+ if(changed){
+   cloudGeneration++;
+   clearTimeout(cloudTimer);
+   cloudAgain=false;
+   cloudConflicts=false;
+   cloudStatus='';
+   cloudBusy=false;
+   cloudApi.sync.reset(uid);
+   cloudUid=uid;
+   cloudLocal=uid?stored(accountKey(uid)):null;
+   state=uid?(validState(cloudLocal?.state)?cloudLocal.state:empty()):deviceState();
+   if(page!=='settings') page='home';
+   modal=null;
+   inspectGameId=null;
+   detailId=null;
+ }
+ cloudUser=user;
+ cloudVerified=!!user?.emailVerified;
+ cloudEmail=user?.email||'';
+ try {
+   if(uid) localStorage.setItem(CLOUD_ACCOUNT,JSON.stringify({uid,email:cloudEmail}));
+   else localStorage.removeItem(CLOUD_ACCOUNT);
+ } catch {}
+ if(changed) render();
+ else repaintCloud();
+ if(cloudVerified) queueCloudSync();
+}
+function connectCloud(){
+ if(cloudApi) return Promise.resolve(cloudApi);
+ if(!cloudLoading){
+   cloudLoading=import('./firebase-cloud.mjs').then(async api=>{
+     if(stored(CLOUD_LOGOUT)){
+       await api.logout();
+       localStorage.removeItem(CLOUD_LOGOUT);
+     }
+     cloudApi=api;
+     api.sync.reset(cloudUid);
+     api.observe(switchCloudAccount);
+     return api;
+   }).catch(error=>{cloudLoading=null;throw error;});
+ }
+ return cloudLoading;
+}
+function queueCloudSync(){
+ if(!cloudVerified||!cloudUid||!navigator.onLine)return;
+ if(cloudBusy){cloudAgain=true;return;}
+ clearTimeout(cloudTimer);
+ cloudTimer=setTimeout(()=>syncCloud(),1800);
+}
+function importDeviceGames(){
+ const guest=deviceState();
+ const ids=new Set(state.sessions.map(s=>s.id));
+ state={...state,
+   sessions:[...state.sessions,...guest.sessions.filter(s=>!ids.has(s.id))],
+   roster:[...new Set([...(state.roster||[]),...(guest.roster||[])])],
+   activeId:state.activeId||guest.activeId,
+   theme:cloudLocal?.baseline?.settings?state.theme:guest.theme,
+ };
+ if(!state.sessions.some(s=>s.id===state.activeId)) state.activeId=null;
+ cloudLocal={...cloudLocal,merge:false};
+ if(cacheSafeSave()) cloudAgain=true;
+}
+async function syncCloud(force=false,choice=null){
+ if(!cloudUid||!cloudVerified||!navigator.onLine){
+   if(force)setCloudStatus('المزامنة تحتاج نت وبريد مفعّل.');
+   return;
+ }
+ if(cloudBusy){cloudAgain=true;return;}
+ const uid=cloudUid,generation=cloudGeneration;
+ cloudBusy=true;
+ let changed=false;
+ try{
+   const result=await cloudApi.sync.sync(uid,{
+     readState:()=>state,
+     readBaseline:()=>cloudLocal?.baseline||{},
+     commit(next,baseline){
+       if(generation!==cloudGeneration||!validState(next)) throw Error('Invalid cloud state');
+       changed=JSON.stringify(state)!==JSON.stringify(next);
+       const snapshot={...cloudLocal,state:next,baseline};
+       localStorage.setItem(accountKey(uid),JSON.stringify(snapshot));
+       cloudLocal=snapshot;
+       state=next;
+     }
+   },force,choice);
+   if(generation!==cloudGeneration||!result)return;
+   cloudConflicts=!!result.conflicts.length;
+   if(cloudLocal?.merge&&!cloudConflicts){importDeviceGames();changed=true;}
+   cloudStatus=cloudConflicts?'أكو تغييرات متعارضة. البيانات باقية محفوظة.':cloudAgain?'دا نزامن التغييرات…':'تمت المزامنة ✓';
+   if(changed&&page!=='setup'&&!modal)render();
+   else repaintCloud();
+ }catch{
+   if(generation===cloudGeneration)setCloudStatus('المزامنة ما تمت. بياناتك محفوظة على جهازك، ونجرب من يرجع النت.');
+ }finally{
+   if(generation===cloudGeneration){
+     cloudBusy=false;
+     if(cloudAgain){cloudAgain=false;queueCloudSync();}
+   }
+ }
+}
+function cloudError(error){
+ switch(error?.code){
+   case 'auth/email-already-in-use':return 'هالبريد إله حساب. جرّب تسجّل دخول أو تسترجع كلمة المرور.';
+   case 'auth/invalid-credential':
+   case 'auth/wrong-password':
+   case 'auth/user-not-found':return 'تأكد من البريد وكلمة المرور.';
+   case 'auth/weak-password':return 'اكتب كلمة مرور من 6 خانات أو أكثر.';
+   case 'auth/too-many-requests':return 'محاولات هواية. جرّب بعدين.';
+   default:return 'ما تمت العملية. تأكد من النت وجرّب مرة ثانية.';
+ }
+}
+async function cloudLogin(form,signup){
+ const email=form.elements.namedItem('email').value.trim();
+ const password=form.elements.namedItem('password').value;
+ const merge=!!form.elements.namedItem('merge')?.checked;
+ for(const button of form.querySelectorAll('button')) button.disabled=true;
+ try{
+   const api=await connectCloud();
+   const credential=await (signup?api.signup(email,password):api.login(email,password));
+   if(cloudUid!==credential.user.uid) switchCloudAccount(credential.user);
+   if(merge){
+     cloudLocal={...cloudLocal,merge:true};
+     cacheSafeSave();
+   }
+   if(signup){
+     try{
+       await api.sendVerification();
+       setCloudStatus('دزّينا رابط تأكيد لبريدك. افتحه وبعدها دوس «تأكد من تفعيل البريد».');
+     } catch {
+       setCloudStatus('حسابك انفتح. دوس «أرسل رسالة التأكيد من جديد».');
+     }
+   }else if(cloudVerified) queueCloudSync();
+   else setCloudStatus('فعّل بريدك حتى تبدي المزامنة.');
+ }catch(error){setCloudStatus(cloudError(error));}
+}
+async function cloudAction(action){
+ const email=$('#cloud-email')?.value?.trim();
+ try {
+   if(action==='cloud-logout'){
+     if(cloudApi) await cloudApi.logout();
+     else {
+       localStorage.setItem(CLOUD_LOGOUT,'true');
+       const uid=cloudUid;
+       cloudUid=null;
+       cloudLocal=null;
+       cloudEmail='';
+       cloudVerified=false;
+       localStorage.removeItem(CLOUD_ACCOUNT);
+       state=deviceState();
+       if(uid)render();
+     }
+     return;
+   }
+   if(action==='cloud-sync')return syncCloud(true);
+   if(action==='cloud-device'||action==='cloud-remote'){
+     if(!confirm(action==='cloud-device'?'تعتمد نسخة هالجهاز للتغييرات المتعارضة؟':'تعتمد نسخة السحابة للتغييرات المتعارضة؟'))return;
+     localStorage.setItem(accountKey(cloudUid)+'.before-conflict',JSON.stringify({state,baseline:cloudLocal?.baseline}));
+     return syncCloud(true,action==='cloud-device'?'device':'cloud');
+   }
+   const api=await connectCloud();
+   if(action==='cloud-reset'){
+     if(!email||!$('#cloud-email').checkValidity())return setCloudStatus('اكتب بريدك الإلكتروني أولاً.');
+     try {await api.resetPassword(email);} catch(error){if(error?.code!=='auth/user-not-found')throw error;}
+     setCloudStatus('إذا البريد مرتبط بحساب، يوصلك رابط تغيير كلمة المرور.');
+   }else if(action==='cloud-resend'){
+     await api.sendVerification();
+     setCloudStatus('دزّينا رسالة التأكيد على بريدك.');
+   }else if(action==='cloud-check'){
+     cloudVerified=await api.refreshVerification();
+     if(cloudVerified) return syncCloud(true);
+     setCloudStatus('البريد بعده مو مفعّل. افتح رابط التأكيد اللي وصلك.');
+   }
+ }catch(error){setCloudStatus(cloudError(error));}
+}
+window.addEventListener('online',()=>connectCloud().then(()=>syncCloud(true)).catch(()=>{}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)queueCloudSync();});
+if(navigator.onLine)connectCloud().catch(()=>{});
 render();
 if('serviceWorker' in navigator && (location.protocol==='https:'||location.hostname==='localhost')) {
  window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
