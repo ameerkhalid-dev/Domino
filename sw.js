@@ -1,5 +1,57 @@
-const CACHE='domna-offline-v3';
-const CORE=['./','./index.html','./styles.css','./app.js','./manifest.webmanifest','./assets/icon.svg','./assets/icon-192.png','./assets/icon-512.png'];
-self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(CORE)));self.skipWaiting();});
-self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))));self.clients.claim();});
-self.addEventListener('fetch',event=>{if(event.request.method!=='GET'||new URL(event.request.url).origin!==self.location.origin)return;event.respondWith(caches.match(event.request).then(cached=>cached||fetch(event.request).then(response=>{if(response.ok){const copy=response.clone();caches.open(CACHE).then(c=>c.put(event.request,copy));}return response;})));});
+const CACHE = 'domna-offline-v4';
+const CORE = [
+  './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+  './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png',
+];
+const scope = self.registration.scope;
+const home = new URL('./', scope).href;
+const index = new URL('./index.html', scope).href;
+const coreURLs = new Set(CORE.map(path => new URL(path, scope).href));
+
+self.addEventListener('install', event => {
+  event.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll([...coreURLs].map(url => new Request(url, { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key === 'domna-offline-v3').map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
+});
+
+async function latest(request, cacheKey) {
+  const cache = await caches.open(CACHE);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  let response;
+
+  try {
+    response = await fetch(request, { cache: 'no-cache', signal: controller.signal });
+    if (response.ok) {
+      // Finish reading the body before removing the network timeout.
+      await cache.put(cacheKey, response.clone()).catch(() => {});
+      return response;
+    }
+  } catch {
+    // A saved copy lets the installed app open while offline.
+  } finally {
+    clearTimeout(timer);
+  }
+
+  return (await cache.match(cacheKey)) || response || Response.error();
+}
+
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  url.search = '';
+
+  if (!coreURLs.has(url.href)) return;
+  const cacheKey = url.href === index ? home : url.href;
+  event.respondWith(latest(event.request, cacheKey));
+});
