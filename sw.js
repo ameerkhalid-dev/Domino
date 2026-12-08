@@ -1,6 +1,7 @@
-const CACHE = 'domna-offline-v4';
+const CACHE = 'domna-offline-v5';
 const CORE = [
   './', './index.html', './styles.css', './app.js', './manifest.webmanifest',
+  './cloud-sync.mjs', './firebase-cloud.mjs', './firebase-store.mjs',
   './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png',
 ];
 const scope = self.registration.scope;
@@ -19,7 +20,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => key === 'domna-offline-v3').map(key => caches.delete(key)));
+    await Promise.all(keys.filter(key => key === 'domna-offline-v3' || key === 'domna-offline-v4').map(key => caches.delete(key)));
     await self.clients.claim();
   })());
 });
