@@ -236,6 +236,21 @@ function playerComparison(records) {
  }).join('')}</div></div>` : '';
  return `<section aria-label="مقارنة لاعبين"><div class="section-head"><h2>مقارنة لاعبين</h2></div>${names.length<2?'<p class="notice">تحتاج اسمين حتى تسوي مقارنة.</p>':`<div class="setup-grids">${pickers}</div>${results}`}</section>`;
 }
+function topPlayers(players) {
+ let mostWins=0;
+ let leaders=[];
+ for (const [name,record] of players) {
+   if (record.wins===0) continue;
+   if (record.wins>mostWins) {
+     mostWins=record.wins;
+     leaders=[];
+   }
+   if (record.wins===mostWins) leaders.push(name);
+ }
+ const rows=leaders.sort((a,b)=>a.localeCompare(b,'ar')).map(name=>
+   `<div class="rank"><span class="rank-n" aria-hidden="true">🏆</span><span><strong>${safe(name)}</strong></span><b>مرات الفوز: ${mostWins}</b></div>`).join('');
+ return `<section aria-label="أكثر لاعب فايز"><div class="section-head"><h2>أكثر لاعب فايز</h2></div>${rows||'<p class="notice">بعد ماكو كيم منتهي بفائز.</p>'}</section>`;
+}
 function stats(){let played=0,sets=0,finished=0;const map=new Map();
  const players = new Map(rosterNames().map(name=>[name,{wins:0,losses:0}]));for(const s of state.sessions){let w=wins(s),wi=winningSide(s);played+=w[0]+w[1];if(s.mode==='set'&&wi!==null)sets++;if(wi!==null)finished++;for(let i=0;i<2;i++){
   for (const name of new Set(s.teams[i].players)) {
@@ -246,7 +261,7 @@ function stats(){let played=0,sets=0,finished=0;const map=new Map();
     player.losses += w[1-i];
   }
   const key=s.teams[i].players.slice().sort().join('|');if(!map.has(key))map.set(key,{key,name:label(s,i),wins:0,losses:0,sets:0});const rec=map.get(key);rec.wins+=w[i];rec.losses+=w[1-i];if(s.mode==='set'&&wi===i)rec.sets++;}}
- const sorted=[...map.values()].sort((a,b)=>b.sets-a.sets||b.wins-a.wins);return `${masthead('الإحصائيات')}<main class="content"><div class="page-heading"><span class="eyebrow">قعدة ورا قعدة</span><h1>منو ملك الدومنة؟ 👑</h1><p>الحساب على الكيمات المكتملة فقط</p></div><div class="stats-cards"><div><small>الكيمات</small><b>${played}</b></div><div><small>السيتات</small><b>${sets}</b></div><div><small>المباريات</small><b>${finished}</b></div></div>${playerComparison(players)}<div class="section-head"><h2>ترتيب اللاعبين والفرق</h2></div>${sorted.length?sorted.map((r,i)=>`<div class="rank"><span class="rank-n">${i===0?'👑':i+1}</span><span><strong>${safe(r.name)}</strong><small>فوز كيمات ${r.wins} · خسارات ${r.losses}</small></span><b>${r.sets} سيت</b></div>`).join(''):'<div class="empty">بعد ماكو نتائج، يلا العبوا أول كيم 🁢</div>'}</main>${nav()}`;}
+ const sorted=[...map.values()].sort((a,b)=>b.sets-a.sets||b.wins-a.wins);return `${masthead('الإحصائيات')}<main class="content"><div class="page-heading"><span class="eyebrow">قعدة ورا قعدة</span><h1>منو ملك الدومنة؟ 👑</h1><p>الحساب على الكيمات المكتملة فقط</p></div><div class="stats-cards"><div><small>الكيمات</small><b>${played}</b></div><div><small>السيتات</small><b>${sets}</b></div><div><small>المباريات</small><b>${finished}</b></div></div>${topPlayers(players)}${playerComparison(players)}<div class="section-head"><h2>ترتيب اللاعبين والفرق</h2></div>${sorted.length?sorted.map((r,i)=>`<div class="rank"><span class="rank-n">${i===0?'👑':i+1}</span><span><strong>${safe(r.name)}</strong><small>فوز كيمات ${r.wins} · خسارات ${r.losses}</small></span><b>${r.sets} سيت</b></div>`).join(''):'<div class="empty">بعد ماكو نتائج، يلا العبوا أول كيم 🁢</div>'}</main>${nav()}`;}
 function rosterNames() {
  return Array.isArray(state.roster)
    ? [...new Set(state.roster.filter(name => typeof name === 'string').map(name => name.trim()).filter(name => name && name.length <= 26))]
