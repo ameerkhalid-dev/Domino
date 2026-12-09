@@ -65,7 +65,7 @@ let state = validState(cloudLocal?.state)?cloudLocal.state:cloudUid?empty():devi
 let cloudApi=null,cloudLoading=null,cloudUser=null,cloudVerified=false,cloudBusy=false;
 let cloudTimer,cloudAgain=false,cloudStatus='',cloudConflicts=false,cloudGeneration=0;
 let page = 'home';
-let setupMode='single',setupFormat='solo',setupPrefill=null,setupGroupId=null;
+let setupMode='single',setupFormat='solo',setupPrefill=null,setupGroupId=null,setupSetLength=3;
 let modal=!cloudUid&&navigator.onLine?{type:'cloud-welcome'}:null;
 let inspectGameId=null, detailId=null, focusLater=false, toastTimeout;
 const comparedPlayers = ['', ''];
@@ -74,9 +74,17 @@ const selected = () => session()?.games.find(g=>g.id===inspectGameId) || session
 const totals = rows => rows.reduce((a,r)=>[a[0]+r.points*(r.team===0),a[1]+r.points*(r.team===1)],[0,0]);
 function gameWinner(rows) {let a=0,b=0;for(const r of rows){if(r.team===0)a+=r.points;else b+=r.points;if(a>=WIN)return 0;if(b>=WIN)return 1;}return null;}
 const wins = s => s.games.reduce((w,g)=>{if(g.status!=='abandoned'){const i=gameWinner(g.rows);if(i!==null)w[i]++;}return w;},[0,0]);
-const winningSide = s => {const w=wins(s);const target=s.mode==='single'?1:2;return w[0]>=target?0:w[1]>=target?1:null;};
-const stage = s => s.mode==='single'?'كيم واحد': ['الكيم الأول','الكيم الثاني','المكالب 🔥'][Math.min(wins(s).reduce((a,b)=>a+b,0),2)];
-function gameStage(s,index){let count=0;for(let i=0;i<index;i++){if(s.games[i].status!=='abandoned'&&gameWinner(s.games[i].rows)!==null)count++;}return s.mode==='single'?'كيم واحد':['الكيم الأول','الكيم الثاني','المكالب 🔥'][Math.min(count,2)];}
+const setLengthOf = s => s.setLength===5?5:3;
+const winsNeeded = s => s.mode==='single'?1:(setLengthOf(s)+1)/2;
+const winningSide = s => {const w=wins(s);const target=winsNeeded(s);return w[0]>=target?0:w[1]>=target?1:null;};
+const setLabel = length => `سيت من ${length} كيمات`;
+const GAME_STAGES = ['الكيم الأول','الكيم الثاني','الكيم الثالث','الكيم الرابع'];
+function stageName(s,completed){
+ if(s.mode==='single')return 'كيم واحد';
+ return completed>=setLengthOf(s)-1?'المكالب 🔥':GAME_STAGES[completed];
+}
+const stage = s => stageName(s,wins(s).reduce((a,b)=>a+b,0));
+function gameStage(s,index){let count=0;for(let i=0;i<index;i++){if(s.games[i].status!=='abandoned'&&gameWinner(s.games[i].rows)!==null)count++;}return stageName(s,count);}
 const current = s => s.games.at(-1);
 function seatSets(s) {const counts=[0,0];for(const x of state.sessions){if(x.groupId!==s.groupId||x.mode!=='set')continue;const wi=winningSide(x);if(wi===null)continue;const name=x.teams[wi].players.slice().sort().join('|');const i=s.teams.findIndex(t=>t.players.slice().sort().join('|')===name);if(i>=0)counts[i]++;}return counts;}
 const teamName = (s,i) => s.teams[i].name || s.teams[i].players.join(' و ');
@@ -99,8 +107,9 @@ function choosePhrase(s,wi) {
   return JOKES[j].replaceAll('{L}',label(s,1-wi)).replaceAll('{W}',label(s,wi));
 }
 function makeNewGame(s) {const g={id:uid(),rows:[],status:'playing',createdAt:now(),endedAt:null,phrase:null};s.games.push(g);return g;}
-function newSession(mode,format,teams,groupId) {
+function newSession(mode,format,teams,groupId,setLength=3) {
  const s={id:uid(),mode,format,teams,groupId:groupId||uid(),title:`${teams[0].players.join(' و ')} ضد ${teams[1].players.join(' و ')}`,status:'active',createdAt:now(),endedAt:null,games:[]};
+ if(mode==='set')s.setLength=setLength===5?5:3;
  makeNewGame(s);
  const old=session();if(old&&old.status==='active'){old.status='abandoned';old.endedAt=now();const g=current(old);if(g.status==='playing'||g.status==='paused')g.status='abandoned';}
  state.sessions.push(s);state.activeId=s.id;inspectGameId=null;modal=null;page='board';save();
@@ -147,6 +156,7 @@ function convertToSet() {
  const s=session();
  if(!s||s.mode!=='single'||s.status!=='complete'||winningSide(s)===null)return;
  s.mode='set';
+ s.setLength=3;
  s.status='active';
  s.endedAt=null;
  nextGame();
@@ -157,12 +167,17 @@ function nextGame() {
 }
 function abandonGame(){const s=session(),g=s&&current(s);if(!g)return;g.status='abandoned';g.endedAt=now();if(s.mode==='single'){s.status='abandoned';s.endedAt=now();}modal=null;save();}
 function restartGame(){const s=session();if(!s||current(s).status!=='abandoned'||s.mode!=='set')return;makeNewGame(s);inspectGameId=null;save();}
-function newFlow(mode){const s=session();if(s&&s.status==='active'&&winningSide(s)===null){modal={type:'confirm-new',mode};render();return;}
- openNewOptions(mode);
+function chooseMatchMode(mode,fromHome){
+ if(mode==='set'){modal={type:'set-length',fromHome};render();return;}
+ if(fromHome)newFlow(mode);
+ else openNewOptions(mode);
 }
-function openNewOptions(mode){const s=session();if(!s){page='setup';setupMode=mode;setupFormat='solo';setupPrefill=null;setupGroupId=null;modal=null;render();return;}
- modal={type:'new-options',mode};render();}
-function prepareSetup(mode,keep){const s=session();setupMode=mode;setupFormat=s?.format||'team';setupPrefill=s?JSON.parse(JSON.stringify(s.teams)):null;setupGroupId=keep&&s?s.groupId:null;page='setup';modal=null;render();}
+function newFlow(mode,setLength=3){const s=session();if(s&&s.status==='active'&&winningSide(s)===null){modal={type:'confirm-new',mode,setLength};render();return;}
+ openNewOptions(mode,setLength);
+}
+function openNewOptions(mode,setLength=3){const s=session();if(!s){page='setup';setupMode=mode;setupSetLength=setLength;setupFormat='solo';setupPrefill=null;setupGroupId=null;modal=null;render();return;}
+ modal={type:'new-options',mode,setLength};render();}
+function prepareSetup(mode,keep,setLength=3){const s=session();setupMode=mode;setupSetLength=setLength;setupFormat=s?.format||'team';setupPrefill=s?JSON.parse(JSON.stringify(s.teams)):null;setupGroupId=keep&&s?s.groupId:null;page='setup';modal=null;render();}
 const icon = (name) => ({home:'⌂',history:'▤',stats:'◈',settings:'⚙',arrow:'←'}[name]||'');
 function domTile(n=5,m=3){
  let dots=(count)=>{const slots=[[[50,50]],[[27,25],[73,75]],[[25,25],[50,50],[75,75]],[[27,25],[73,25],[27,75],[73,75]],[[27,25],[73,25],[50,50],[27,75],[73,75]],[[25,20],[75,20],[25,50],[75,50],[25,80],[75,80]]];let list=count>=1&&count<=6?slots[count-1]:[];return list.map(x=>`<circle cx="${x[0]}" cy="${x[1]}" r="8.5"/>`).join('');};
@@ -172,7 +187,7 @@ function masthead(sub='') {return `<header class="mast"><button type="button" cl
 function nav() {return `<nav class="dock" aria-label="التنقل"><button data-action="nav" data-page="home" class="${page==='home'?'active':''}"><b>${icon('home')}</b><span>الرئيسية</span></button><button data-action="nav" data-page="board" class="${page==='board'?'active':''}" ${!session()?'disabled':''}><b>🁢</b><span>الكيم</span></button><button data-action="nav" data-page="history" class="${page==='history'?'active':''}"><b>${icon('history')}</b><span>السجل</span></button><button data-action="nav" data-page="stats" class="${page==='stats'?'active':''}"><b>${icon('stats')}</b><span>الإحصائيات</span></button></nav>`;}
 function home() {const s=session(),unfinished=s&&s.status==='active';const hero=`<section class="hero"><div class="hero-copy"><div class="eyebrow"><span class="small-dot"></span> دفتر الدومنة العراقي</div><h1>يلا <span>دومنة!</span></h1><p>إنتو العبوا، والحساب علينا.<br>ولا نقطة تضيع... ولا خسارة تنستر 😏</p></div><div class="hero-art"><div class="art-glow"></div><div class="tile1">${domTile(5,3)}</div><div class="tile2">${domTile(6,4)}</div></div></section>`;
  return `${masthead()}<main class="content">${hero}${unfinished?`<button class="resume-card" data-action="nav" data-page="board"><span class="resume-ic">↩</span><span><strong>${current(s).status==='won'?'عندكم سيت بعده مفتوح':'عندكم كيم بعده مفتوح'}</strong><small>${safe(label(s,0))} ضد ${safe(label(s,1))} · ${safe(stage(s))}</small><small>دوس هنا حتى تكمّل القعدة</small></span><span class="chevron">←</span></button>`:s?`<button class="resume-card" data-action="nav" data-page="board"><span class="resume-ic">🏆</span><span><strong>آخر نتيجة</strong><small>${safe(s.title)}</small></span><span class="chevron">←</span></button>`:''}
- <div class="section-head"><h2>شنو تلعبون اليوم؟</h2><p>اختاروا نوع القعدة</p></div><div class="choices"><button class="choice choice-single" data-action="start" data-mode="single"><span class="choice-icon">🁢</span><span><strong>كيم واحد</strong><small>الكيم ينتهي أول ما واحد يطلع 151</small></span><span class="choice-arrow">↖</span></button><button class="choice choice-set" data-action="start" data-mode="set"><span class="choice-icon">🏆</span><span><strong>سيت كامل</strong><small>كيمين، والمكالب إذا صار التعادل</small></span><span class="choice-arrow">↖</span></button></div>${rosterSection()}<div class="small-highlight" dir="ltr">${APP_VERSION}</div></main>${nav()}`;
+ <div class="section-head"><h2>شنو تلعبون اليوم؟</h2><p>اختاروا نوع القعدة</p></div><div class="choices"><button class="choice choice-single" data-action="start" data-mode="single"><span class="choice-icon">🁢</span><span><strong>كيم واحد</strong><small>الكيم ينتهي أول ما واحد يطلع 151</small></span><span class="choice-arrow">↖</span></button><button class="choice choice-set" data-action="start" data-mode="set"><span class="choice-icon">🏆</span><span><strong>سيت كامل</strong><small>اختار سيت من 3 أو 5 كيمات</small></span><span class="choice-arrow">↖</span></button></div>${rosterSection()}<div class="small-highlight" dir="ltr">${APP_VERSION}</div></main>${nav()}`;
 }
 function setupPlayer(field, label, value, names) {
  const caption = `<label for="pick-${field}">${label}</label>`;
@@ -185,7 +200,7 @@ function setupPlayer(field, label, value, names) {
 }
 function setup(){const team=setupFormat==='team';const a=setupPrefill||[{name:'',players:['','']},{name:'',players:['','']}];
  const names = rosterNames();
- return `${masthead(setupMode==='single'?'كيم واحد':'سيت كامل')}<main class="content"><div class="page-heading"><span class="eyebrow">الخطوة 01 / 02</span><h1>منو يلعب؟</h1><p>الأسماء راح تظهر فوك جدول النقاط</p></div><div class="format-switch"><button class="${!team?'sel':''}" data-action="format" data-format="solo">👤 لاعب ضد لاعب</button><button class="${team?'sel':''}" data-action="format" data-format="team">👥 فريق ضد فريق</button></div><form id="setup-form" data-form="setup" autocomplete="off" novalidate>${names.length?'':'<p class="notice">تكدر تضيف أسماءكم لقائمة اللاعبين الثابتين من الرئيسية.</p>'}<div class="setup-grids">${[0,1].map((i)=>`<fieldset class="name-card"><legend>الفريق ${i===0?'الأول':'الثاني'}</legend>${team?`<label>اسم الفريق (اختياري)<input name="team${i}" maxlength="35" placeholder="مثلاً النسور" value="${safe(a[i]?.name||'')}"></label>`:''}${setupPlayer(`p${i}a`,i===0?'اللاعب الأول':'اللاعب المقابل',a[i]?.players?.[0]||'',names)}${team?setupPlayer(`p${i}b`,'اللاعب الثاني',a[i]?.players?.[1]||'',names):''}</fieldset>`).join('')}</div><button type="button" data-action="begin-play" class="btn primary giant">ابدأ اللعب <span>←</span></button><p id="setup-error" role="alert" class="setup-error" hidden></p></form></main>${nav()}`;}
+ return `${masthead(setupMode==='single'?'كيم واحد':setLabel(setupSetLength))}<main class="content"><div class="page-heading"><span class="eyebrow">الخطوة 01 / 02</span><h1>منو يلعب؟</h1><p>الأسماء راح تظهر فوك جدول النقاط</p></div><div class="format-switch"><button class="${!team?'sel':''}" data-action="format" data-format="solo">👤 لاعب ضد لاعب</button><button class="${team?'sel':''}" data-action="format" data-format="team">👥 فريق ضد فريق</button></div><form id="setup-form" data-form="setup" autocomplete="off" novalidate>${names.length?'':'<p class="notice">تكدر تضيف أسماءكم لقائمة اللاعبين الثابتين من الرئيسية.</p>'}<div class="setup-grids">${[0,1].map((i)=>`<fieldset class="name-card"><legend>الفريق ${i===0?'الأول':'الثاني'}</legend>${team?`<label>اسم الفريق (اختياري)<input name="team${i}" maxlength="35" placeholder="مثلاً النسور" value="${safe(a[i]?.name||'')}"></label>`:''}${setupPlayer(`p${i}a`,i===0?'اللاعب الأول':'اللاعب المقابل',a[i]?.players?.[0]||'',names)}${team?setupPlayer(`p${i}b`,'اللاعب الثاني',a[i]?.players?.[1]||'',names):''}</fieldset>`).join('')}</div><button type="button" data-action="begin-play" class="btn primary giant">ابدأ اللعب <span>←</span></button><p id="setup-error" role="alert" class="setup-error" hidden></p></form></main>${nav()}`;}
 function rowsHtml(g,interactive){let html='';if(!g.rows.length)return `<div class="no-scores">${domTile(0,0)}<p>الدفتر بعده نظيف...<br>دوس على اسم الفريق وسجّل أول نقطة.</p></div>`;for(const [index,r] of g.rows.entries()){html+=`<div class="score-row"><button class="score-cell ${r.team===0?'has-score':''}" data-action="edit" data-row="${safe(r.id)}" ${!interactive||r.team!==0?'disabled':''} aria-label="${r.team===0?'تعديل '+r.points:'صفر'}"><span>${r.team===0?r.points:0}</span>${interactive&&r.team===0?'<em>✎</em>':''}</button><button class="score-cell ${r.team===1?'has-score':''}" data-action="edit" data-row="${safe(r.id)}" ${!interactive||r.team!==1?'disabled':''} aria-label="${r.team===1?'تعديل '+r.points:'صفر'}"><span>${r.team===1?r.points:0}</span>${interactive&&r.team===1?'<em>✎</em>':''}</button></div>`;}return html;}
 function scoreGrid(s,g,interactive,showRemaining=false){const tot=totals(g.rows),wi=g.status==='abandoned'?null:gameWinner(g.rows);
  const remaining = score => {
@@ -195,7 +210,7 @@ function scoreGrid(s,g,interactive,showRemaining=false){const tot=totals(g.rows)
  return `<div class="scorebook"><div class="score-head"><button data-action="score-open" data-side="0" class="team-head" ${!interactive||wi!==null?'disabled':''} title="اضغط لتسجيل النقاط"><span class="team-over">الجهة الأولى ${wi===0?' · 🏆':''}</span><b>${safe(label(s,0))}</b>${s.teams[0].name?`<small>${safe(s.teams[0].name)}</small>`:''}${interactive&&wi===null?'<span class="head-hint">⊕ اضغط وسجّل</span>':''}</button><button data-action="score-open" data-side="1" class="team-head" ${!interactive||wi!==null?'disabled':''} title="اضغط لتسجيل النقاط"><span class="team-over">الجهة الثانية ${wi===1?' · 🏆':''}</span><b>${safe(label(s,1))}</b>${s.teams[1].name?`<small>${safe(s.teams[1].name)}</small>`:''}${interactive&&wi===null?'<span class="head-hint">⊕ اضغط وسجّل</span>':''}</button></div><div class="score-grid">${rowsHtml(g,interactive)}</div><div class="totals"><div class="total ${wi===0?'winner-total':''}"><small>المجموع</small><b>${tot[0]}</b>${remaining(tot[0])}</div><div class="total ${wi===1?'winner-total':''}"><small>المجموع</small><b>${tot[1]}</b>${remaining(tot[1])}</div></div></div>`;
 }
 function winPanel(s,g,wi){const w=wins(s),sw=winningSide(s),next=stage(s);return `<div class="win-panel"><div class="trophy">🏆</div><h2>طَلَع!</h2><p class="win-name">${safe(label(s,wi))}</p><div class="loser"><span>الخسران: <b>${safe(label(s,1-wi))}</b></span><p>${safe(g.phrase||'')}</p></div>${sw!==null?`<div class="set-summary">${s.mode==='set'?`السيت خلص · <b>${w[0]} — ${w[1]}</b>`:'الكيم خلص'} 🎉</div><div class="action-stack">${s.mode==='single'?'<button class="btn outline" data-action="convert-to-set">سوّيها سيت</button>':''}<button class="btn gold" data-action="new-options" data-mode="set">🏆 سيت جديد</button><button class="btn outline" data-action="new-options" data-mode="single">🁢 كيم واحد</button><button class="btn outline" data-action="pdf" data-id="${safe(s.id)}">↗ مشاركة النتيجة PDF</button></div>`:`<button class="btn gold" data-action="next">ابدأ ${safe(next)} ←</button>`}</div>`;}
-function board() {const s=session();if(!s)return home();const g=selected(),last=current(s),inCurrent=g.id===last.id,wi=g.status==='abandoned'?null:gameWinner(g.rows),w=wins(s),ss=seatSets(s),editable=inCurrent && (g.status==='playing'||g.status==='won');return `${masthead(s.mode==='set'?'سيت كامل':'كيم واحد')}<main class="content board-content"><div class="board-top"><div><span class="eyebrow">${s.mode==='set'?'السباق إلى كيمين':'السباق إلى 151'}</span><h1>${safe(gameStage(s,s.games.indexOf(g)))}</h1></div><div class="badge-wins"><small>الكيمات</small><b>${w[0]} <span>:</span> ${w[1]}</b>${ss[0]+ss[1]>0?`<small class="session-score">السيتات ${ss[0]} : ${ss[1]}</small>`:''}</div></div><div class="tabs" role="tablist">${s.games.map((gg,i)=>`<button role="tab" aria-selected="${g.id===gg.id}" class="${g.id===gg.id?'on':''} ${gg.status==='abandoned'?'struck':''}" data-action="show-game" data-id="${safe(gg.id)}">${safe(gameStage(s,i))}${gg.status==='abandoned'?' (ملغى)':''}</button>`).join('')}</div>${g.status==='abandoned'?'<div class="notice paused">هذا الكيم انتهى بدون فائز، ونقاطه محفوظة.</div>':''}${g.status==='paused'?'<div class="notice paused">⏸ الكيم موقوف مؤقتاً · النقاط محفوظة</div>':''}${scoreGrid(s,g,editable,inCurrent && wi===null && g.status!=='abandoned')}${inCurrent&&wi!==null?winPanel(s,g,wi):''}
+function board() {const s=session();if(!s)return home();const g=selected(),last=current(s),inCurrent=g.id===last.id,wi=g.status==='abandoned'?null:gameWinner(g.rows),w=wins(s),ss=seatSets(s),editable=inCurrent && (g.status==='playing'||g.status==='won');return `${masthead(s.mode==='set'?setLabel(setLengthOf(s)):'كيم واحد')}<main class="content board-content"><div class="board-top"><div><span class="eyebrow">${s.mode==='set'?(winsNeeded(s)===3?'السباق إلى 3 كيمات':'السباق إلى كيمين'):'السباق إلى 151'}</span><h1>${safe(gameStage(s,s.games.indexOf(g)))}</h1></div><div class="badge-wins"><small>الكيمات</small><b>${w[0]} <span>:</span> ${w[1]}</b>${ss[0]+ss[1]>0?`<small class="session-score">السيتات ${ss[0]} : ${ss[1]}</small>`:''}</div></div><div class="tabs" role="tablist">${s.games.map((gg,i)=>`<button role="tab" aria-selected="${g.id===gg.id}" class="${g.id===gg.id?'on':''} ${gg.status==='abandoned'?'struck':''}" data-action="show-game" data-id="${safe(gg.id)}">${safe(gameStage(s,i))}${gg.status==='abandoned'?' (ملغى)':''}</button>`).join('')}</div>${g.status==='abandoned'?'<div class="notice paused">هذا الكيم انتهى بدون فائز، ونقاطه محفوظة.</div>':''}${g.status==='paused'?'<div class="notice paused">⏸ الكيم موقوف مؤقتاً · النقاط محفوظة</div>':''}${scoreGrid(s,g,editable,inCurrent && wi===null && g.status!=='abandoned')}${inCurrent&&wi!==null?winPanel(s,g,wi):''}
  ${inCurrent&&g.status==='paused'?`<button class="btn gold full" data-action="resume">↩ استئناف الكيم</button>`:''}${inCurrent&&g.status==='abandoned'&&s.mode==='set'?`<div class="action-stack"><button class="btn gold" data-action="restart">↺ ابدأ ${safe(stage(s))} من جديد</button><button class="btn outline" data-action="finish-set">إنهاء السيت غير مكتمل</button></div>`:''}
  ${inCurrent&&g.status==='playing'&&wi===null?`<div class="board-actions"><button class="btn secondary" data-action="exit-options">⏹ خلص الكيم</button><span>من توصلون 151 أو أكثر، يطلع الفائز</span></div>`:''}
  ${!inCurrent?'<p class="notice">هذا جدول كيم قديم للعرض فقط. ارجع للكيم الحالي حتى تسجل.</p>':''}
@@ -278,6 +293,7 @@ function overlay(){if(!modal)return '';let content='';const title=t=>`<div class
  else if(modal.type==='delete-row'){content=title('تحذف الرقم؟')+`<p class="modal-sub">راح تنعاد حسبة المجموع مباشرة</p><button class="btn danger full" data-action="do-row-delete">نعم، احذف</button><button class="btn text" data-action="back-edit">لا، رجوع</button>`;}
  else if(modal.type==='exit'){content=title('خلص الكيم؟')+`<p class="modal-sub">شنو تريد تسوي بالنقاط اللي سجلتوها؟</p><button class="btn danger-outline full" data-action="abandon">إنهاء الكيم بدون فائز</button><button class="btn secondary full" data-action="pause">⏸ إيقاف مؤقت</button><button class="btn text" data-action="close-modal">رجوع للعب</button>`;}
  else if(modal.type==='new-options'){content=title('قعدة جديدة 🎮')+`<p class="modal-sub">تبقون نفس اللاعبين لو تبدلوهم؟</p><button class="btn gold full" data-action="new-keep" data-mode="${modal.mode}">👥 نفس اللاعبين</button><button class="btn secondary full" data-action="new-change" data-mode="${modal.mode}">🔄 تغيير اللاعبين</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
+ else if(modal.type==='set-length'){content=title('السيت من جم كيم؟')+`<button class="btn gold full" data-action="set-length" data-length="3">من 3 كيمات · فوزين</button><button class="btn outline full" data-action="set-length" data-length="5">من 5 كيمات · 3 انتصارات</button><button class="btn text" data-action="close-modal">رجوع</button>`;}
  else if(modal.type==='confirm-new'){content=title('بعدكم بنص الكيم!')+`<p class="modal-sub">إذا تبدي جديد، الكيم الجاري راح ينتهي بدون فائز.</p><button class="btn danger-outline full" data-action="confirm-new">ابدأ مباراة جديدة</button><button class="btn text" data-action="close-modal">خل نكمل الحالية</button>`;}
  else if(modal.type==='rename'){content=title('تسمية المباراة')+`<form data-form="rename"><input id="modal-input" class="title-input" maxlength="65" value="${safe(modal.value)}" required><button class="btn gold full" type="submit">حفظ الاسم</button></form><button class="btn text" data-action="close-modal">رجوع</button>`;}
  else if(modal.type==='delete-session'||modal.type==='delete-all'){content=title('متأكد من الحذف؟')+`<p class="modal-sub">هذا الحذف نهائي، إلا إذا عندك نسخة احتياطية.</p><button class="btn danger full" data-action="confirm-delete">نعم، احذف</button><button class="btn text" data-action="close-modal">إلغاء</button>`;}
@@ -294,7 +310,14 @@ function act(action,d){let s=session(),g=s&&current(s);
  case 'cloud-sync': case 'cloud-device': case 'cloud-remote':
    cloudAction(action);break;
  case 'nav':if(d.page==='board'&&!s)return;page=d.page;modal=null;inspectGameId=null;render();break;
- case 'start':newFlow(d.mode);break;
+ case 'start':chooseMatchMode(d.mode,true);break;
+ case 'set-length': {
+   if(modal?.type!=='set-length'||!['3','5'].includes(d.length))break;
+   const length=Number(d.length);
+   if(modal.fromHome)newFlow('set',length);
+   else openNewOptions('set',length);
+   break;
+ }
  case 'format':setupFormat=d.format;setupPrefill=null;render();break;
  case 'begin-play':beginPlay();break;
  case 'score-open':if(!g||g.status!=='playing'||gameWinner(g.rows)!==null||selected().id!==g.id)return;modal={type:'score',side:Number(d.side)};focusLater=true;render();break;
@@ -327,10 +350,10 @@ function act(action,d){let s=session(),g=s&&current(s);
  case 'resume':if(g&&g.status==='paused'){g.status='playing';save();}break;
  case 'restart':restartGame();break;
  case 'finish-set':if(s){s.status='abandoned';s.endedAt=now();save();}break;
- case 'confirm-new':{const m=modal.mode;openNewOptions(m);}break;
- case 'new-options':openNewOptions(d.mode);break;
- case 'new-keep':if(s)newSession(d.mode,s.format,JSON.parse(JSON.stringify(s.teams)),s.groupId);else prepareSetup(d.mode,false);break;
- case 'new-change':prepareSetup(d.mode,false);break;
+ case 'confirm-new':if(modal?.type==='confirm-new')openNewOptions(modal.mode,modal.setLength);break;
+ case 'new-options':chooseMatchMode(d.mode,false);break;
+ case 'new-keep':if(s)newSession(d.mode,s.format,JSON.parse(JSON.stringify(s.teams)),s.groupId,modal?.setLength);else prepareSetup(d.mode,false,modal?.setLength);break;
+ case 'new-change':prepareSetup(d.mode,false,modal?.setLength);break;
  case 'open-detail':detailId=d.id;page='detail';render();break;
  case 'rename':{const target=state.sessions.find(x=>x.id===d.id);if(target){modal={type:'rename',id:d.id,value:target.title};focusLater=true;render();}}break;
  case 'delete-session':modal={type:'delete-session',id:d.id};render();break;
@@ -371,7 +394,7 @@ function beginPlay(){
  const all=teams.flatMap(x=>x.players);
  if(all.some(x=>!x)){report('لازم تكتب أسماء كل اللاعبين حتى نبدأ');return;}
  if(new Set(all).size!==all.length){report('اكو اسمين متشابهين؛ ميّزهم حتى ما يصير لخبطة');return;}
- try{newSession(setupMode,setupFormat,teams,setupGroupId);}
+ try{newSession(setupMode,setupFormat,teams,setupGroupId,setupSetLength);}
  catch(err){console.error('Dumna start error',err);report('صار خطأ ببداية اللعب، حاول مرة ثانية. '+(err?.message||''));}
 }
 function form(e){
